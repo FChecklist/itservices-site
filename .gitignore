@@ -6,3 +6,4 @@ dist/
 .site-keys.json
 .reconcile-key.txt
 .report-key.txt
+__pycache__/

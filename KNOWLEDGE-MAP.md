@@ -8,6 +8,8 @@ Written by BOSS for every repository, so any session knows what is done and what
 
 - Runs at: itservices-rajat-agarwal.pages.dev
 
+- Version: 0.2.0 (2 Dec 2026), see CHANGELOG.md and /version.json.
+
 - Status: Live. Payments for all products go only through this one payee and gateway.
 
 ## All products and repositories
