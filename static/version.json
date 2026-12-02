@@ -1,14 +1,27 @@
 {
+  "name": "itservices-site",
   "product": "itservices-site",
-  "version": "0.1.0",
-  "releasedAt": "2026-11-21T06:01:57Z",
-  "releasedAtIST": "2026-11-21T11:31:57+05:30",
-  "commit": "2a3dd8e",
+  "version": "0.2.0",
+  "released": "2026-12-02",
+  "releasedAt": "2026-12-02T12:34:38Z",
+  "releasedAtIST": "2026-12-02T18:04:38+05:30",
+  "commit": "48434c1",
+  "notes": "No seller address (India only) and the Devanagari 139 mark on every page and e-mail. See CHANGELOG.md.",
   "changes": [
     {
+      "version": "0.2.0",
+      "releasedAt": "2026-12-02T12:34:38Z",
+      "notes": "No seller address (India only) and the Devanagari 139 mark on every page and e-mail. Built, not yet deployed."
+    },
+    {
+      "version": "0.1.1",
+      "releasedAt": "2026-12-02",
+      "notes": "Retention test now follows the real clock (test fix only). Added version.json and CHANGELOG.md. Built, not yet deployed."
+    },
+    {
       "version": "0.1.0",
-      "releasedAt": "2026-11-21T06:01:57Z",
-      "notes": "First numbered version. Describes the site and central ledger as they already were on 14 Nov 2026 (commit 2a3dd8e); no behaviour change. Earlier history is listed in CHANGELOG.md."
+      "releasedAt": "2026-11-14T12:38:22Z",
+      "notes": "First numbered state: the site and central ledger as at commit 2a3dd8e (14 Nov 2026, 18:08 IST). No behaviour change."
     }
   ]
 }

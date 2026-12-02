@@ -1,20 +1,34 @@
 # Changelog
 
-IT Services site and central ledger (itservices-site). Newest first. Dates are in IST.
+Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
-How to add a version: see the "Version" section in KNOWLEDGE-MAP.md. Every deployed change bumps the version, adds an entry here, and updates `static/version.json` and KNOWLEDGE-MAP.md in the same pull request.
+## 0.2.0 - 2 Dec 2026
 
-## 0.1.0 - 21 Nov 2026
+Built (not yet deployed; deploy needs the owner's go-ahead). Two owner rulings of 2 Dec 2026.
 
-First numbered version. Nothing in the site or the payment code changed; this only gives the existing state a number so later changes can be tracked.
+- IT-ADDR: no seller address is published. Every public page, the footer text (`tools/ufooter.py`), the terms, privacy policy, contact and about pages and the structured data now name only the country, "India". The street, city, postcode and state are gone from the repository, including a compiled Python file that had been committed by mistake (`__pycache__` is now ignored). The `ADDR` build option that could publish a street address is removed. Terms section 9: the arbitration seat and the court jurisdiction now read "in India" instead of a named city (owner to confirm that wording is acceptable).
+- 139 mark: the mark is the three Devanagari digits only, first element of the body of every page (`<div class="mark139 notranslate" lang="hi" translate="no" aria-hidden="true">`), drawn exactly as on the home site (`.mark139` in `site.css`, copied verbatim: absolute, top centre, 6px, bold 700, colour #0B2A6B, line .5px #7A1010; the console page and the e-mails carry the same values inline). A test pins those values. The payment frame `/payframe/` is the invisible carrier inside another site's page and is left out. It is also the first thing in both e-mails this site sends (the payment-test receipt and the owner's ledger report), in the html (inline styles, centred) and in the plain text.
+- New test `test/site-rules.test.js` (14 tests): fails on any old address word in any file, fails when a page or e-mail lacks the mark, fails on Latin or any non-Devanagari digits, and fails if the mark appears in any language or translation file. Each rule was proven by a planted break and restored.
+- Test guards widened: the mark (or a Latin 139 used as the mark) is searched for in every tracked source or data file on any path, not just language-named ones, and eight common Indian city names are refused in any file as whole words (none appeared anywhere before).
+- Not changed: payment amounts, the pay-frame lists, any payment or ledger logic.
+- Not done: `og.png` is a picture and may show the old text if it ever did; there is no `og-image.svg` or `llms.txt` in this repository.
 
-- The site (served from `dist/`, built by `build.py`) and the central payment ledger were already live. This version describes them as they were at commit 2a3dd8e.
-- Added `static/version.json`, so the site serves `/version.json` after its next deploy. The owner console already looks for this file on every site.
-- Added this changelog and a Version section in KNOWLEDGE-MAP.md.
+## 0.1.1 - 2 Dec 2026
 
-## History before version numbers
+Built (not yet deployed; deploy needs the owner's go-ahead).
 
-These are the real milestones from the git history. They were not numbered at the time; they are listed here so the story is in one place. They are all part of 0.1.0.
+- Test fix, no change to the live site's pages or payment behaviour: `test/privacy.test.js` fixed its clock at 14 Oct 2026 while the retention route reads the real clock, so the route test started failing once the real date passed 30 days beyond that. The test's clock is now the real clock, so the seeded orders and the route always agree.
+- Test strengthened (nothing loosened): a new check moves the clock given to the retention job to four moments and expects 0, 1, 1 and 2 unpaid orders past their 30 days; the route test now also seeds a 40-day-old unpaid order and expects it gone, so a job or route that ignores the real clock fails.
+- Adds `static/version.json` and this file (the repository had neither).
+- Reviewed, not changed: the pay frame's `ALLOWED` list in `payframe/pay.js` and the `frame-ancestors` header for `/payframe/*` list different origins (see the pull request description).
+
+## 0.1.0 - 14 Nov 2026 (first numbered state, written down later)
+
+The repository had no version number. The state at commit 2a3dd8e (14 Nov 2026, 18:08 IST) is called 0.1.0. Nothing in the site or the payment code changed to give it a number.
+
+### History before version numbers
+
+These milestones come from the git history (dates in IST). They were not numbered at the time and are all part of 0.1.0.
 
 - **14 Nov 2026** - Knowledge map added: what this repository is for and what the other repositories are for.
 - **1 Nov 2026** - Corporate Lucky Draw registered in the central payment service.
@@ -28,3 +42,4 @@ These are the real milestones from the git history. They were not numbered at th
 - **11 Oct 2026** - Payment frame page for Corporate Tambola (the Razorpay window runs on this registered site); also serves the startup coaching page and veridian-aios.com (DPDP). Pricing lists DPDP and the coaching program.
 - **10 Oct 2026** - Webhook relay for Corporate Tambola. Address and phone format added.
 - **9 Oct 2026** - First version of the "IT Services by Rajat Agarwal" website with the policy pages Razorpay asks for (about, contact, privacy, terms).
+

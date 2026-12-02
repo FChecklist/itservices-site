@@ -1,7 +1,7 @@
 // The receipt e-mail of a payment test made on the central page /paytest/. Sent ONCE per payment, whichever of the three paths reaches the paid payment first
 // (the buyer's own confirmation, Razorpay's webhook, or the 30-minute comparison with Razorpay): the first one to write receipt_ms owns the send.
 // A mail that could not be sent gives the claim back, so the next path tries again. Tests of the games are not mailed from here: each game sends its own.
-import { ITS_HOST } from "./_lib.js";
+import { ITS_HOST, MARK139_MAIL, MARK139_TEXT } from "./_lib.js";
 
 const IST = 19800_000;
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -15,8 +15,8 @@ export function receiptOf(row) {
   const lines = [`Hello${name ? " " + name : ""},`, "", `Thank you. Your payment test of ${rs} worked. Nothing was bought and nothing else will happen.`, "",
     `Receipt number: ${row.txn_id}`, `Razorpay payment: ${row.rzp_payment_id}`, `Date: ${when}`, `Amount: ${rs} (no GST is charged)`, `Paid to: ${SELLER}`, "",
     "A payment test is not refunded.", `Questions: ${CONTACT}`];
-  const text = lines.join("\n");
-  const html = `<div style="font:15px/1.5 Arial,sans-serif;color:#1F2A37;max-width:520px"><h2 style="margin:0 0 8px;color:#0E7C6E">Payment test received</h2>
+  const text = MARK139_TEXT + lines.join("\n");
+  const html = `<div style="font:15px/1.5 Arial,sans-serif;color:#1F2A37;max-width:520px">${MARK139_MAIL}<h2 style="margin:0 0 8px;color:#0E7C6E">Payment test received</h2>
 <p>Hello${name ? " " + esc(name) : ""},</p><p>Thank you. Your payment test of <b>${esc(rs)}</b> worked. Nothing was bought and nothing else will happen.</p>
 <table cellpadding="6" style="border-collapse:collapse;font:14px Arial,sans-serif"><tr><td>Receipt number</td><td><b>${esc(row.txn_id)}</b></td></tr><tr><td>Razorpay payment</td><td>${esc(row.rzp_payment_id)}</td></tr><tr><td>Date</td><td>${esc(when)}</td></tr><tr><td>Amount</td><td>${esc(rs)} (no GST is charged)</td></tr><tr><td>Paid to</td><td>${esc(SELLER)}</td></tr></table>
 <p>A payment test is not refunded.</p><p style="color:#43566B">Questions: <a href="mailto:${CONTACT}">${CONTACT}</a></p></div>`;

@@ -8,7 +8,9 @@ import { runRetention, RETENTION } from "../functions/_retention.js";
 import { onRequestGet as ledgerRoute } from "../functions/api/pay/ledger.js";
 import { onRequestPost as retentionRoute } from "../functions/api/pay/retention.js";
 
-const DAY = 86400_000, NOW = Date.UTC(2026, 9, 14, 6, 0, 0);
+// NOW is the real clock. The seeded rows are dated relative to it AND the retention route reads Date.now() itself, so the two always agree.
+// (It used to be fixed at 14 Oct 2026; from the day the route's own clock passed 30 days beyond that, the "new" unpaid order counted as old and was deleted.)
+const DAY = 86400_000, NOW = Date.now();
 let d, env;
 beforeEach(() => { d = makeD1(); env = { DB: d.db, RAZORPAY_WEBHOOK_SECRET: "whsec", LEDGER_KEY: "lk", RECONCILE_KEY: "rk" }; });
 const row = (sql, ...a) => d.raw.query(sql).get(...a);
@@ -82,6 +84,13 @@ describe("retention (not switched on): billing data is never removed", () => {
     expect(await runRetention(env, { apply: false, now: NOW })).toEqual({ unpaid_orders_deleted: 1 });
     expect(snapshot()).toBe(before); expect(JSON.stringify(rows("SELECT * FROM pay_order"))).toBe(all);
   });
+  test("the 30-day line moves with the clock it is given (a dry run at three different moments)", async () => {
+    const at = async (shiftDays) => (await runRetention(env, { apply: false, now: NOW + shiftDays * DAY })).unpaid_orders_deleted;
+    expect(await at(-1000)).toBe(0); // before every seeded order existed: nothing is past its period
+    expect(await at(0)).toBe(1);     // the 400-day-old unpaid order only
+    expect(await at(24)).toBe(1);    // the 5-day-old unpaid order is 29 days old: still inside its 30 days
+    expect(await at(26)).toBe(2);    // it is 31 days old and has no payment: past its period too
+  });
   test("applying deletes only the old order that never had a payment; every payment, invoice record, log and ledger row stays exactly as it was", async () => {
     const before = snapshot();
     expect(await runRetention(env, { apply: true, now: NOW })).toEqual({ unpaid_orders_deleted: 1 });
@@ -92,12 +101,14 @@ describe("retention (not switched on): billing data is never removed", () => {
   });
   const call = (qs, key = "rk", e = env) => retentionRoute({ request: new Request("https://x/api/pay/retention" + qs, { method: "POST", headers: { "x-reconcile-key": key } }), env: e });
   test("the route is private, counts only by default, and deletes only with apply=1 AND RETENTION_LIVE=1", async () => {
+    ord("order_40d_unpaid", "created", 40); // 40 days old and never paid: a route that read any clock other than the real one would keep it
     expect((await call("", "wrong")).status).toBe(404);
     expect(await (await call("?apply=1")).json()).toMatchObject({ ok: true, live: false, applied: false, dry_run: true });
-    expect(rows("SELECT * FROM pay_order").length).toBe(4);
+    expect(rows("SELECT * FROM pay_order").length).toBe(5);
     expect(await (await call("", "rk", { ...env, RETENTION_LIVE: "1" })).json()).toMatchObject({ applied: false });
-    expect(rows("SELECT * FROM pay_order").length).toBe(4);
+    expect(rows("SELECT * FROM pay_order").length).toBe(5);
     expect(await (await call("?apply=1", "rk", { ...env, RETENTION_LIVE: "1" })).json()).toMatchObject({ live: true, applied: true, dry_run: false });
     expect(rows("SELECT * FROM pay_order").length).toBe(3);
+    expect(rows("SELECT rzp_order_id FROM pay_order").map((r) => r.rzp_order_id)).not.toContain("order_40d_unpaid");
   });
 });
