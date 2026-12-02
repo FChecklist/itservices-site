@@ -21,8 +21,10 @@ const textOf = (p) => readFileSync(join(ROOT, p)).toString("utf8");
 const walk = (dir) => readdirSync(dir).flatMap((n) => { const q = join(dir, n); return statSync(q).isDirectory() ? walk(q) : [q]; });
 
 // ---- 1. no address ------------------------------------------------------------------------------------------------------
-const ADDRESS_WORDS = [["Ghazi", "abad"], ["Ship", "ra"], ["Krishna", " Vista"], ["Indira", "puram"], ["B-11", "05"], ["2010", "14"], ["Uttar", " Pradesh"], ["Sector", " 14"], ["Guru", "gram"], ["Gur", "gaon"]].map((a) => a.join("").toLowerCase());
-const hitsIn = (text) => ADDRESS_WORDS.filter((w) => text.toLowerCase().includes(w));
+const ADDRESS_WORDS = [["Ghazi", "abad"], ["Ship", "ra"], ["Krishna", " Vista"], ["Indira", "puram"], ["B-11", "05"], ["2010", "14"], ["Uttar", " Pradesh"], ["Sector", " 14"], ["Guru", "gram"], ["Gur", "gaon"], ["No", "ida"], ["Del", "hi"], ["Mum", "bai"], ["Benga", "luru"], ["Hydera", "bad"], ["Chen", "nai"], ["Kol", "kata"], ["Pu", "ne"]].map((a) => a.join("").toLowerCase());
+// The street words match anywhere; the city names (checked on 2 Dec 2026: none appears legitimately anywhere in this repository) match as whole words only, so "punefix" style accidents are not flagged but a city in page text is.
+const CITY = new Set(ADDRESS_WORDS.slice(10)); // the eight city names, built from the same pieces
+const hitsIn = (text) => { const t = text.toLowerCase(); return ADDRESS_WORDS.filter((w) => (CITY.has(w) ? new RegExp("(?<![a-z])" + w + "(?![a-z])").test(t) : t.includes(w))); };
 
 describe("no seller address is published or kept in this repository", () => {
   test("none of the old address words is in any tracked file (text or binary)", () => {
@@ -30,7 +32,7 @@ describe("no seller address is published or kept in this repository", () => {
     for (const p of files()) { const buf = readFileSync(join(ROOT, p)); const found = hitsIn(buf.toString("latin1")).concat(hitsIn(buf.toString("utf8"))); if (found.length) bad.push(p + ": " + [...new Set(found)].join(", ")); }
     expect(bad).toEqual([]);
   });
-  test("the word list itself is not empty (a broken list would pass everything)", () => { expect(ADDRESS_WORDS.length).toBe(10); expect(ADDRESS_WORDS.every((w) => w.length >= 6)).toBe(true); });
+  test("the word list itself is not empty (a broken list would pass everything)", () => { expect(ADDRESS_WORDS.length).toBe(18); expect(ADDRESS_WORDS.every((w) => w.length >= 4)).toBe(true); });
 });
 
 // ---- 2. the 139 mark ----------------------------------------------------------------------------------------------------
@@ -45,8 +47,8 @@ function markProblems(div, { inline }) {
   if (!/\btranslate="no"/.test(a)) bad.push('translate="no" missing');
   if (!/\baria-hidden="true"/.test(a)) bad.push('aria-hidden="true" missing');
   if (inner !== DEVANAGARI) bad.push("the mark text must be exactly the three Devanagari digits, found: " + JSON.stringify(inner));
-  if (inline && !/style="[^"]*text-align:center/.test(a)) bad.push("mail mark must be centred with inline style");
-  if (inline && !/style="[^"]*font:700 6px/.test(spanAttrs)) bad.push("mail mark must be 6px bold inline");
+  if (inline) for (const want of ["text-align:center", "font-size:6px", "font-weight:700", "color:#0B2A6B"]) if (!a.includes(want)) bad.push("mail mark style lacks " + want);
+  if (inline && !spanAttrs.includes("border-bottom:.5px solid #7A1010")) bad.push("mail mark line must be .5px solid #7A1010");
   if (!inline && spanAttrs.trim()) bad.push("page mark span carries no attributes (the CSS is in site.css)");
   return bad;
 }
@@ -91,11 +93,14 @@ describe("the 139 mark on every page", () => {
     const bad = built.map((p) => [p, pageProblems(readFileSync(join(ROOT, "dist", p), "utf8"))]).filter(([, b]) => b.length).map(([p, b]) => p + ": " + b.join("; "));
     expect(bad).toEqual([]);
   });
-  test("the mark is drawn 6px bold, dark blue, with a thin dark red line, centred at the top", () => {
+  // The owner-approved look, copied verbatim from the home site's site.css. Any change to these two rules fails here on purpose.
+  const HOME_RULE = '.mark139{position:absolute;top:0;left:0;right:0;margin:0;padding:1px 0 0;text-align:center;line-height:1;pointer-events:none;user-select:none;z-index:2147483647;font-family:"Noto Sans Devanagari","Mukta","Nirmala UI","Mangal","Kohinoor Devanagari","Devanagari Sangam MN",sans-serif;font-size:6px;font-weight:700;color:#0B2A6B}';
+  const HOME_SPAN = ".mark139 span{display:inline-block;border-bottom:.5px solid #7A1010;padding-bottom:.5px}";
+  test("the mark is drawn exactly as on the home site: 6px, bold 700, #0B2A6B, line .5px #7A1010, centred at the top (site.css and the console page)", () => {
+    for (const f of ["site.css", "static/console.html"]) { const t = textOf(f); expect([f, t.includes(HOME_RULE)]).toEqual([f, true]); expect([f, t.includes(HOME_SPAN)]).toEqual([f, true]); }
     const css = textOf("site.css");
-    const rule = css.match(/\.mark139\s*\{[^}]*\}/)?.[0] ?? "", span = css.match(/\.mark139 span\s*\{[^}]*\}/)?.[0] ?? "";
-    expect(rule).toMatch(/position:fixed/); expect(rule).toMatch(/top:0/); expect(rule).toMatch(/left:50%/); expect(rule).toMatch(/translateX\(-50%\)/);
-    expect(span).toMatch(/font:700 6px/); expect(span).toMatch(/color:#1A1ACC/); expect(span).toMatch(/border-bottom:1px solid #8B0000/);
+    expect((css.match(/\.mark139\s*\{/g) ?? []).length).toBe(1); // one rule, not a second one overriding it
+    expect(HOME_RULE).toMatch(/font-size:6px;font-weight:700;color:#0B2A6B/); expect(HOME_SPAN).toContain("#7A1010");
   });
   test("the built pages hold none of the old address words", () => {
     const bad = walk(join(ROOT, "dist")).filter((p) => !/\.(png|webp|woff2)$/.test(p)).filter((p) => hitsIn(readFileSync(p, "utf8")).length).map((p) => relative(ROOT, p));
@@ -142,7 +147,7 @@ describe("the 139 mark in every e-mail the site sends", () => {
 });
 
 describe("the 139 mark is in no language / translation file, and in no Latin or other-script form there", () => {
-  const LANG_PATH = /(^|[\\/._-])(i18n|l10n|locales?|langs?|languages?|translations?|translate|dictionary|dictionaries|messages|strings)([\\/._-]|\.|$)/i;
+  const LANG_PATH = /(^|[\/._-])(i18n|l10n|locales?|langs?|languages?|translations?|translate|dictionary|dictionaries|messages|strings)([\/._-]|\.|$)/i;
   // any run of decimal digits of any script, turned into plain 0-9
   function plainDigitRuns(t) {
     const isNd = (cp) => /\p{Nd}/u.test(String.fromCodePoint(cp));
@@ -151,10 +156,18 @@ describe("the 139 mark is in no language / translation file, and in no Latin or 
     for (const ch of t) { const cp = ch.codePointAt(0); if (isNd(cp)) cur += value(cp); else { if (cur) runs.push(cur); cur = ""; } }
     if (cur) runs.push(cur); return runs;
   }
-  const problem = (p, t) => /१३९/.test(t) || /(?<![\p{L}\p{N}])139(?![\p{L}\p{N}])/u.test(t) || plainDigitRuns(t).some((r) => r === "139") ? p : null;
-  test("no file whose name says it is a language, locale or translation file holds the mark in any digits", () => {
-    const langFiles = files().filter((p) => LANG_PATH.test(p));
-    const bad = langFiles.map((p) => problem(p, textOf(p))).filter(Boolean);
+  // A Latin 139 used AS the mark: <span>139</span>, or a lone quoted "139" / '139' value (a dictionary entry), or a msgstr "139". An amount, price, phone number, paise value or
+  // a number inside a longer string is not matched. Prose that talks about the mark ("the 139 mark") is not matched either.
+  const LATIN_AS_MARK = /<span[^>]*>\s*139\s*<\/span>|(?<![\w.])(["'`])139\1(?![\w.])|msgstr\s+"139"/;
+  const SCANNED = /\.(json|js|mjs|ts|txt|po|html|css|py)$/i; // every tracked source / data / dictionary file, on any path
+  const markInWrongForm = (p, t) => /१३९/.test(t) || LATIN_AS_MARK.test(t) || plainDigitRuns(t).some((r) => r === "139") && LANG_PATH.test(p) ? p : null;
+  test("no file on a language-ish path holds the mark in any digits", () => {
+    const bad = files().filter((p) => LANG_PATH.test(p)).map((p) => markInWrongForm(p, textOf(p))).filter(Boolean);
+    expect(bad).toEqual([]);
+  });
+  test("no tracked .json/.js/.ts/.txt/.po (or any source) file anywhere, whatever its name, holds the mark outside the files that draw it, nor a Latin 139 used as the mark", () => {
+    const draws = new Set(["build.py", "functions/_lib.js", "static/console.html", "test/site-rules.test.js"]);
+    const bad = files().filter((p) => SCANNED.test(p) && p !== "test/site-rules.test.js").filter((p) => LATIN_AS_MARK.test(textOf(p)) || (!draws.has(p) && textOf(p).includes(DEVANAGARI)));
     expect(bad).toEqual([]);
   });
   test("the Devanagari mark is written only in the files that draw it", () => {
@@ -162,11 +175,13 @@ describe("the 139 mark is in no language / translation file, and in no Latin or 
     const bad = files().filter((p) => !/\.(png|webp|woff2|pyc)$/.test(p) && textOf(p).includes(DEVANAGARI) && !allowed.has(p));
     expect(bad).toEqual([]);
   });
-  test("the language-file check catches the mark in a dictionary (Devanagari, Latin and Arabic-Indic digits)", () => {
-    expect(problem("x", '{"mark":"' + DEVANAGARI + '"}')).toBe("x");
-    expect(problem("x", '{"mark":"139"}')).toBe("x");
-    expect(problem("x", '{"mark":"١٣٩"}')).toBe("x");
-    expect(problem("x", '{"price":"Rs 1390"}')).toBe(null);
+  test("the detectors catch the mark in a dictionary and a stray Latin 139 mark, and leave amounts alone", () => {
+    expect(markInWrongForm("x", '{"mark":"' + DEVANAGARI + '"}')).toBe("x");
+    expect(LATIN_AS_MARK.test('<div class="mark139"><span>139</span></div>')).toBe(true);
+    expect(LATIN_AS_MARK.test('{"mark":"139"}')).toBe(true);
+    expect(LATIN_AS_MARK.test("const m = '139';")).toBe(true);
+    expect(markInWrongForm("static/lang/hi.json", '{"mark":"١٣٩"}')).toBe("static/lang/hi.json");
+    for (const ok of ['{"price":"Rs 1390"}', "amount_minor: 139", "paise 139 only", '<span>Rs 139</span>', '"+91 139 000"', "the 139 mark", '"1399"', "1.139", '<span>139.50</span>']) expect([ok, LATIN_AS_MARK.test(ok)]).toEqual([ok, false]);
     expect(LANG_PATH.test("static/lang/hi.json")).toBe(true);
     expect(LANG_PATH.test("test/privacy.test.js")).toBe(false);
   });

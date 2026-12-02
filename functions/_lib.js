@@ -39,5 +39,5 @@ export const testFromOf = (v) => { const s = String(v ?? "").trim().toUpperCase(
 export const txnIdOf = (site, ref) => (SITE_CODES[site] && ref ? `${SITE_CODES[site]}-${String(ref).slice(0, 60)}` : null);
 
 // The 139 mark (owner rulings 27 Nov, 2 Dec 2026): ONLY in Devanagari, a static symbol. It is never translated and is in no language file. First thing in every mail body.
-export const MARK139_MAIL = '<div class="mark139 notranslate" lang="hi" translate="no" aria-hidden="true" style="text-align:center;margin:0 0 8px"><span style="font:700 6px/1 Arial,sans-serif;color:#1A1ACC;border-bottom:1px solid #8B0000;padding-bottom:1px">१३९</span></div>';
+export const MARK139_MAIL = `<div class="mark139 notranslate" lang="hi" translate="no" aria-hidden="true" style="margin:0 0 8px;padding:1px 0 0;text-align:center;line-height:1;font-family:'Noto Sans Devanagari','Mukta','Nirmala UI','Mangal','Kohinoor Devanagari','Devanagari Sangam MN',sans-serif;font-size:6px;font-weight:700;color:#0B2A6B"><span style="display:inline-block;border-bottom:.5px solid #7A1010;padding-bottom:.5px">१३९</span></div>`;
 export const MARK139_TEXT = "१३९\n\n";
