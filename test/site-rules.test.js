@@ -237,6 +237,16 @@ describe("owner wording: no we/our/us, erase, free, free of charge or Rs", () =>
     const bad = SOURCES.map((p) => [p, wordingHits(sourceText(p))]).filter(([, h]) => h.length).map(([p, h]) => p + ": " + [...new Set(h)].join(", "));
     expect(bad).toEqual([]);
   });
+  // Every string literal in functions/ can reach a visitor (error text, mail, reports), so all of them are scanned,
+  // comments excluded. The bare wire value "free" (console protocol, links.js) is not wording shown to anyone.
+  test("no string literal in functions/ holds any of the words", () => {
+    const LIT = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
+    const bad = walk(join(ROOT, "functions")).filter((p) => p.endsWith(".js")).flatMap((p) => {
+      const code = readFileSync(p, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+      return (code.match(LIT) || []).filter((s) => s !== '"free"' && wordingHits(s).length).map((s) => `${relative(ROOT, p)}: ${s}`);
+    });
+    expect(bad).toEqual([]);
+  });
   test("no built page holds any of the words (text, titles, descriptions, alt text; scripts and styles are code, not wording)", () => {
     const bad = walk(join(ROOT, "dist")).filter((p) => p.endsWith(".html")).map((p) => [relative(join(ROOT, "dist"), p).replace(/\\/g, "/"), wordingHits(visible(readFileSync(p, "utf8")))]).filter(([, h]) => h.length).map(([p, h]) => p + ": " + [...new Set(h)].join(", "));
     expect(bad).toEqual([]);

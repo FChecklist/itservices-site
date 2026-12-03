@@ -51,7 +51,7 @@ export async function confirmPaytest(env, b, now = Date.now()) {
   if (!/^order_\w+$/.test(oid) || !/^pay_\w+$/.test(pid)) return { error: "bad ids", status: 400 };
   if (!same(await hmacHex(env.RAZORPAY_KEY_SECRET, `${oid}|${pid}`), sig)) return { error: "The payment could not be verified. If money was taken, it will be returned.", status: 400 };
   const order = await env.DB.prepare("SELECT * FROM pay_order WHERE rzp_order_id=? AND site=? AND is_test=1").bind(oid, ITS_HOST).first();
-  if (!order) return { error: "We could not match this payment.", status: 404 };
+  if (!order) return { error: "This payment could not be matched.", status: 404 };
   let p;
   try { p = await rzpFetch(env, `/payments/${pid}`); } catch (e) { return { error: String(e.message ?? e).slice(0, 200), status: 502 }; }
   if (p.order_id !== oid || p.amount !== order.amount_minor || p.currency !== order.currency) return { error: "The payment details did not match the order.", status: 409 };
