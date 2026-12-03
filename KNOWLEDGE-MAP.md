@@ -8,7 +8,7 @@ Written by BOSS for every repository, so any session knows what is done and what
 
 - Runs at: itservices-rajat-agarwal.pages.dev
 
-- Version: 0.2.0 (2 Dec 2026), see CHANGELOG.md and /version.json.
+- Version: 0.2.1 (3 Dec 2026), see CHANGELOG.md and /version.json.
 
 - Status: Live. Payments for all products go only through this one payee and gateway.
 
@@ -57,7 +57,7 @@ Written by BOSS for every repository, so any session knows what is done and what
 One portal where every product shows its AI-facing API on one page, built step by step. Today the Tambola AI links, the PROJEXA AI link, the DPDP AI link and the compliance-tracker API with MCP exist in separate forms; the Corporate Games AI gateway is built but not deployed. Nothing about the Hub is live yet. The plan and inventory are in the marketing-ledger repository under api-hub/.
 
 ## Version (this repository)
-- Current version: **0.2.0** (MAJOR.MINOR.PATCH). History is in `CHANGELOG.md`.
+- Current version: **0.2.1** (MAJOR.MINOR.PATCH). History is in `CHANGELOG.md`.
 - `static/version.json` holds the version, release time (UTC and IST), commit and the list of changes. `build.py` copies it to the site root, so the live site serves it at `/version.json` after a deploy.
 - Every deployed change bumps the version. In the same pull request: bump MAJOR.MINOR.PATCH, add a new entry at the top of `CHANGELOG.md`, update `static/version.json` (version, released, releasedAt, releasedAtIST, commit, notes, and a new item at the top of `changes`), and update the "Version:" line near the top and this section. PATCH for fixes and wording, MINOR for new features, MAJOR for breaking changes.
 - The `commit` field is the commit the release is built from; it cannot hold the hash of the commit that carries it, so use the commit just before the release commit.

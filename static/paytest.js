@@ -1,4 +1,4 @@
-/* The Rs 1 payment test of IT Services by Rajat Agarwal. A real payment that buys nothing. The order and the check of the payment are done by our own service
+/* The ₹1 payment test of IT Services by Rajat Agarwal. A real payment that buys nothing. The order and the check of the payment are done by this site's own service
    (/api/pay/paytest and /api/pay/paytest-verify); Razorpay's own window takes the payment. Nothing is stored in this browser. */
 (function () {
   var $ = function (id) { return document.getElementById(id); };
@@ -25,7 +25,7 @@
   var finish = function (r) {
     form.hidden = true; done.hidden = false;
     $("pt-ref").textContent = r.txn_id || "";
-    $("pt-mail").textContent = r.receipt === "emailed" ? "We also e-mailed the receipt." : "Your receipt will be e-mailed to you shortly.";
+    $("pt-mail").textContent = r.receipt === "emailed" ? "The receipt was also e-mailed to you." : "Your receipt will be e-mailed to you shortly.";
     done.focus();
   };
   var confirm = function (resp, tries) {
@@ -44,7 +44,7 @@
     if (name.length < 2) return say("Please enter your name.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return say("Please enter a valid e-mail address.");
     busy = true; sync(); say("Opening the payment window...", "info"); go.textContent = "Please wait...";
-    var reset = function () { busy = false; go.textContent = "Pay Rs 1 (test)"; sync(); };
+    var reset = function () { busy = false; go.textContent = "Pay ₹1 (test)"; sync(); };
     post("/api/pay/paytest", { name: name, email: email, consent: true, from: from }).then(function (o) {
       return loadRazorpay().then(function () {
         var rz = new window.Razorpay({

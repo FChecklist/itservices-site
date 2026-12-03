@@ -2,6 +2,15 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.2.1 - 3 Dec 2026
+
+Built (not yet deployed; deploy needs the owner's go-ahead). Four owner rulings of 3 Dec 2026. Payment amounts, the pay-frame allowed list and its frame-ancestors are unchanged.
+
+- 139 mark on `/payframe/` too: first element of its body, drawn with the two `.mark139` rules of `site.css` copied verbatim into the frame's own style block. The site-rules test no longer exempts the pay frame. The e-mail mark now carries the home-site declarations verbatim (position, top, left, right, margin, padding, z-index and the rest; it had a different margin and lacked several), and a test pins them.
+- Terms section 9: the arbitration seat and the courts are named as one city in India, as the owner ruled. The address-word guard allows exactly that one sentence, once in `build.py` and once in the terms page, and still fails on any city word anywhere else.
+- Wording: no we / our / us, no "erase", no "free" or "free of charge", no "Rs" (the rupee sign is used) in the pages, `build.py`, the footer, the page scripts and both e-mails; gentle, favour-the-user wording instead. The site-rules test now fails on any of these (new test group, plus a self-check).
+- CI: the site-rules test calls `python3` instead of `python`.
+
 ## 0.2.0 - 2 Dec 2026
 
 Built (not yet deployed; deploy needs the owner's go-ahead). Two owner rulings of 2 Dec 2026.
