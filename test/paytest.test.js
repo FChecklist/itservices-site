@@ -1,4 +1,4 @@
-// Tests of the Rs 1 payment test of the central website (functions/_paytest.js, _testmail.js, the routes, the webhook, reconcile, commission and the owner report),
+// Tests of the ₹1 payment test of the central website (functions/_paytest.js, _testmail.js, the routes, the webhook, reconcile, commission and the owner report),
 // run against the REAL migrations in an in-memory SQLite. Razorpay and Resend are replaced by a stand-in. Run: bun test
 import { describe, expect, test, beforeEach } from "bun:test";
 import { createHmac } from "node:crypto";
@@ -74,7 +74,7 @@ describe("who may start a test", () => {
 });
 
 describe("step 1: the order", () => {
-  test("opens a real Rs 1 order, tagged for the central ledger, and records the consent", async () => {
+  test("opens a real ₹1 order, tagged for the central ledger, and records the consent", async () => {
     const r = await startPaytest(env, good);
     expect(r).toMatchObject({ ok: true, amount_minor: 100, currency: "INR", from: "COA", orderId: "order_T1", keyId: "rzp_test_abc" });
     expect(r.txn_id).toMatch(/^ITS-pt_[0-9a-f]{12}$/);
@@ -128,7 +128,7 @@ describe("step 2: the confirmation, the ledger row and the receipt", () => {
     expect(mails.length).toBe(1);
     expect(mails[0].to).toEqual(["asha@example.com"]);
     expect(mails[0].subject).toContain(start.txn_id);
-    expect(mails[0].text).toContain("Rs 1");
+    expect(mails[0].text).toContain("₹1");
     expect(mails[0].text).not.toMatch(/owner|legal|review pending/i);
   });
   test("a wrong signature is refused and files nothing", async () => {
@@ -291,13 +291,13 @@ describe("the owner report", () => {
   }
   test("shows a separate 'payment tests' line and keeps the test out of revenue", async () => {
     const md = await reportWith({ n: 1, rev: 239900 });
-    expect(md).toContain("B. Payment tests (Rs 1, buy nothing, not sales)");
+    expect(md).toContain("B. Payment tests (₹1, buy nothing, not sales)");
     const sec = md.split("## B. Payment tests")[1].split("\n## ")[0];
     expect(sec).toMatch(/IDX/);
-    expect(sec).toMatch(/Rs 1\.00/);
+    expect(sec).toMatch(/₹1\.00/);
     const pnl = md.split("## B. Profit and loss")[1].split("\n## ")[0];
-    expect(pnl).toContain("Rs 2,399.00");
-    expect(pnl).not.toContain("Rs 2,400.00");
+    expect(pnl).toContain("₹2,399.00");
+    expect(pnl).not.toContain("₹2,400.00");
     expect(pnl).not.toMatch(/IT Services \(payment test\)/);
   });
   test("the A / B / C check says 'match' when C leaves its test out, and also when C counts it; a real difference is still 'DIFFERENT'", async () => {

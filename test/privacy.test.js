@@ -76,7 +76,7 @@ describe("retention (not switched on): billing data is never removed", () => {
   test("the one period is stated in the Privacy Policy, together with the billing sentence", () => {
     expect(RETENTION).toEqual({ unpaid_order_days: 30 });
     const policy = readFileSync(new URL("../build.py", import.meta.url), "utf8");
-    expect(policy).toContain("An order that was not paid:</b> 30 days"); expect(policy).toContain("We keep billing data for audit and tax reasons.");
+    expect(policy).toContain("An order that was not paid:</b> 30 days"); expect(policy).toContain("Billing data is kept for audit and tax reasons.");
     expect(policy).not.toMatch(/forever|permanent|for ever\b|8 years|13 months/i);
   });
   test("a dry run counts and changes nothing", async () => {

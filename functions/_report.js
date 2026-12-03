@@ -2,7 +2,7 @@ import { rzpFetch, MARK139_MAIL, MARK139_TEXT } from "./_lib.js";
 // The owner's ledger report for A (Razorpay), B (this central ledger) and C (each website's own ledger): revenue, expense, profit and loss.
 // Built from the database and Razorpay's API only; nothing is typed in. Returns { subject, markdown, html }.
 const IST = 19800_000;
-const money = (n, cur = "INR") => (cur === "USD" ? "US$ " : "Rs ") + (Math.round(Number(n || 0) * 100) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (n, cur = "INR") => (cur === "USD" ? "USD " : "₹") + (Math.round(Number(n || 0) * 100) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const istStamp = (ms) => new Date(ms + IST).toISOString().replace("T", " ").slice(0, 16) + " IST";
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -40,7 +40,7 @@ export async function buildReport(env, kind, now = Date.now()) {
   const fails = ((await db.prepare("SELECT COALESCE(error_reason,error_code,'unknown') AS why, COUNT(*) AS n FROM payment WHERE status='failed' AND is_test=0 AND COALESCE(failed_ms,created_ms) >= ? AND COALESCE(failed_ms,created_ms) < ? GROUP BY 1 ORDER BY n DESC LIMIT 8").bind(P.from, P.to).all()).results ?? []).map((r) => [r.why, String(r.n)]);
   add("B. Why payments failed", "From Razorpay's error fields.", table(["Reason", "Attempts"], fails));
   const tests = ((await db.prepare("SELECT site, COALESCE(test_from,'-') AS from_site, SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) AS paid_n, SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed_n, COALESCE(SUM(CASE WHEN status='paid' THEN amount_minor ELSE 0 END),0) AS amt, COALESCE(SUM(CASE WHEN status='paid' THEN fee_minor ELSE 0 END),0) AS fee, COALESCE(SUM(refunded_minor),0) AS ref FROM payment WHERE is_test=1 AND COALESCE(captured_ms,failed_ms,created_ms) >= ? AND COALESCE(captured_ms,failed_ms,created_ms) < ? GROUP BY site, COALESCE(test_from,'-') ORDER BY site").bind(P.from, P.to).all()).results ?? []).map((r) => [nameOf[r.site] ?? r.site, r.from_site, String(r.paid_n), String(r.failed_n), money(r.amt / 100), money(r.fee / 100), money(r.ref / 100)]);
-  add("B. Payment tests (Rs 1, buy nothing, not sales)", "Real money in Razorpay but not revenue: they are left out of the profit and loss, tax, commission and the website comparison. Fee includes GST on the fee.", table(["Website", "Started from", "Tests paid", "Tests failed", "Amount received", "Razorpay fee", "Refunded"], tests));
+  add("B. Payment tests (₹1, buy nothing, not sales)", "Real money in Razorpay but not revenue: they are left out of the profit and loss, tax, commission and the website comparison. Fee includes GST on the fee.", table(["Website", "Started from", "Tests paid", "Tests failed", "Amount received", "Razorpay fee", "Refunded"], tests));
   const com = ((await db.prepare("SELECT site, status, COUNT(*) AS n, ROUND(SUM(amount_minor)/100.0,2) AS amt FROM payout GROUP BY site, status ORDER BY site").all()).results ?? []).map((r) => [nameOf[r.site] ?? r.site, r.status, String(r.n), money(r.amt)]);
   add("B. Commission and payouts (all time)", "planned/approved = accrued, not paid yet. paid needs a bank or Razorpay reference.", table(["Website", "Status", "Rows", "Amount"], com));
   const exp = ((await db.prepare("SELECT incurred_ms, site, category, description, amount_minor, tax_minor, currency, doc_ref FROM expense WHERE incurred_ms >= ? AND incurred_ms < ? ORDER BY incurred_ms").bind(P.from, P.to).all()).results ?? []).map((r) => [istDate(r.incurred_ms), nameOf[r.site] ?? r.site ?? "Company", r.category, r.description, money((r.amount_minor + r.tax_minor) / 100, r.currency), r.doc_ref]);
@@ -49,7 +49,7 @@ export async function buildReport(env, kind, now = Date.now()) {
   add("B. Disputes waiting for a reply", "Reply in the Razorpay dashboard before the deadline.", table(["Dispute", "Website", "Status", "Phase", "Amount", "Reason"], dsp));
 
   // ---- A: Razorpay itself ------------------------------------------------------
-  let aRows = [], aNote = "Read from Razorpay's API for the same period. Includes the Rs 1 payment tests.";
+  let aRows = [], aNote = "Read from Razorpay's API for the same period. Includes the ₹1 payment tests.";
   try {
     const sums = {}; let skip = 0;
     for (let page = 0; page < 10; page++, skip += 100) {
@@ -66,7 +66,7 @@ export async function buildReport(env, kind, now = Date.now()) {
   // ---- A vs B vs C --------------------------------------------------------------
   const siteSum = new Map(((await db.prepare("SELECT * FROM site_summary WHERE period_key=?").bind(P.key).all()).results ?? []).map((r) => [r.site, r]));
   const bMonth = ((await db.prepare("SELECT site, currency, ROUND(SUM(CASE WHEN line_type='sale' THEN amount ELSE 0 END)*100) AS rev, SUM(CASE WHEN line_type='sale' THEN 1 ELSE 0 END) AS n FROM pnl_lines WHERE date_ms >= ? AND date_ms < ? GROUP BY site, currency").bind(P.from, P.to).all()).results ?? []);
-  // Payment tests are not sales in B. A website may still count its own Rs 1 test in C (the games do), so C matches when it equals B, or B plus the tests.
+  // Payment tests are not sales in B. A website may still count its own ₹1 test in C (the games do), so C matches when it equals B, or B plus the tests.
   const tMonth = ((await db.prepare("SELECT site, COUNT(*) AS n, COALESCE(SUM(amount_minor),0) AS rev FROM payment WHERE is_test=1 AND status='paid' AND currency='INR' AND captured_ms >= ? AND captured_ms < ? GROUP BY site").bind(P.from, P.to).all()).results ?? []);
   const abc = sites.map((s) => {
     const b = bMonth.find((x) => x.site === s.host && x.currency === "INR") ?? { rev: 0, n: 0 }, t = tMonth.find((x) => x.site === s.host) ?? { rev: 0, n: 0 }, c = siteSum.get(s.host);
@@ -81,6 +81,6 @@ export async function buildReport(env, kind, now = Date.now()) {
 
   const title = `Ledger report (${kind}) - ${P.label} - IT SERVICES BY RAJAT AGARWAL`;
   const markdown = MARK139_TEXT + `# ${title}\n\nGenerated ${istStamp(now)}. Owner only. A = Razorpay, B = central ledger of IT Services by Rajat Agarwal, C = each website's own ledger.\n\n` + sections.map((s) => `## ${s.title}\n\n_${s.note}_\n\n${md(s.tbl)}\n`).join("\n");
-  const htmlOut = `<div style="font:14px Arial,sans-serif;max-width:900px">${MARK139_MAIL}<h2>${esc(title)}</h2><p style="color:#555">Generated ${esc(istStamp(now))}. Owner only. A = Razorpay, B = central ledger of IT Services by Rajat Agarwal, C = each website's own ledger.</p>` + sections.map((s) => `<h3>${esc(s.title)}</h3><p style="color:#555;margin:2px 0 8px"><i>${esc(s.note)}</i></p>${html(s.tbl)}`).join("") + "</div>";
+  const htmlOut = `<div style="font:14px Arial,sans-serif;max-width:900px;padding-top:10px">${MARK139_MAIL}<h2>${esc(title)}</h2><p style="color:#555">Generated ${esc(istStamp(now))}. Owner only. A = Razorpay, B = central ledger of IT Services by Rajat Agarwal, C = each website's own ledger.</p>` + sections.map((s) => `<h3>${esc(s.title)}</h3><p style="color:#555;margin:2px 0 8px"><i>${esc(s.note)}</i></p>${html(s.tbl)}`).join("") + "</div>";
   return { subject: title, markdown, html: htmlOut, period: P };
 }
