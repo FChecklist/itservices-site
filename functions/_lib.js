@@ -33,11 +33,11 @@ export const ownerOk = (request, env) => !!env.LEDGER_KEY && same(request.header
 export const SITE_CODES = { "corporate-tambola.pages.dev": "TAM", "corporate-bingo.pages.dev": "BNG", "corporate-tic-tac-toe.pages.dev": "TTT", "corporate-snakes-and-ladders.pages.dev": "SNL", "corporate-luck-by-chance.pages.dev": "LBC", "corporate-luckydraw.pages.dev": "LDR", "veridian-aios.com": "DPD", "rajat-agarwal-startup-coach.pages.dev": "COA", "itservices-rajat-agarwal.pages.dev": "ITS" };
 /** The central website itself: its own payment tests are filed under it. */
 export const ITS_HOST = "itservices-rajat-agarwal.pages.dev";
-/** The websites a payment test may be started from (?from=). Anything else is filed as ITS. Site codes only, never free text. */
+/** The websites a payment test may be started from (?from=). Anything else is filed as ITS. Site codes only, never typed-in text. */
 export const TEST_FROM = ["COA", "IDX", "DPD", "ITS"];
 export const testFromOf = (v) => { const s = String(v ?? "").trim().toUpperCase(); return TEST_FROM.includes(s) ? s : "ITS"; };
 export const txnIdOf = (site, ref) => (SITE_CODES[site] && ref ? `${SITE_CODES[site]}-${String(ref).slice(0, 60)}` : null);
 
 // The 139 mark (owner rulings 27 Nov, 2 Dec 2026): ONLY in Devanagari, a static symbol. It is never translated and is in no language file. First thing in every mail body.
-export const MARK139_MAIL = `<div class="mark139 notranslate" lang="hi" translate="no" aria-hidden="true" style="margin:0 0 8px;padding:1px 0 0;text-align:center;line-height:1;font-family:'Noto Sans Devanagari','Mukta','Nirmala UI','Mangal','Kohinoor Devanagari','Devanagari Sangam MN',sans-serif;font-size:6px;font-weight:700;color:#0B2A6B"><span style="display:inline-block;border-bottom:.5px solid #7A1010;padding-bottom:.5px">१३९</span></div>`;
+export const MARK139_MAIL = `<div class="mark139 notranslate" lang="hi" translate="no" aria-hidden="true" style="position:absolute;top:0;left:0;right:0;margin:0;padding:1px 0 0;text-align:center;line-height:1;pointer-events:none;user-select:none;z-index:2147483647;font-family:'Noto Sans Devanagari','Mukta','Nirmala UI','Mangal','Kohinoor Devanagari','Devanagari Sangam MN',sans-serif;font-size:6px;font-weight:700;color:#0B2A6B"><span style="display:inline-block;border-bottom:.5px solid #7A1010;padding-bottom:.5px">१३९</span></div>`;
 export const MARK139_TEXT = "१३९\n\n";
