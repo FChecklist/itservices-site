@@ -1,7 +1,7 @@
 // Moneypenny credit orders (owner order 20 Nov 2026): credit-order / credit-verify are callable ONLY by Moneypenny;
 // a captured payment is pushed to Moneypenny once per payment id (webhook backup + scheduled run). Real migrations in an in-memory SQLite;
 // Razorpay and Moneypenny are stand-ins. No live call, no real money.
-import { describe, expect, test, beforeEach, afterEach } from "bun:test";
+import { describe, expect, test, beforeAll, beforeEach, afterEach } from "bun:test";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { makeD1 } from "./d1-sqlite.js";
@@ -272,6 +272,12 @@ describe("refunds, disputes and dead pushes (audit follow-up)", () => {
 });
 
 describe("the payment window", () => {
+  // dist/ is git-ignored: build it here so this file passes on a fresh clone, alone or first (audits its3 A+B, 4 Dec 2026).
+  beforeAll(() => {
+    const root = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+    const r = Bun.spawnSync(["python3", "-X", "utf8", "build.py"], { cwd: root });
+    if (r.exitCode !== 0) throw new Error("build.py failed: " + r.stderr.toString());
+  }, 120000);
   test("console.corporatetambola.com may embed the payment window (source allow-list and frame-ancestors)", () => {
     const js = readFileSync(new URL("../dist/payframe/pay.js", import.meta.url), "utf8");
     expect(js).toContain('"https://console.corporatetambola.com"');
