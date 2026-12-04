@@ -21,3 +21,8 @@ database_id = "056cf051-6cf9-4e9e-b8f8-bc5fdfd3c817"
 binding = "ANALYTICS_LUCIFER"
 database_name = "lucifer-analytics"
 database_id = "9f4773a5-19e2-4890-8029-94bb0a369035"
+
+# Credit pack price list for /api/pay/credit-order (credits -> amount in minor units, INR). Unset = Moneypenny's live inr_packs, built into the code.
+# The owner may set it (here, or as a Pages variable), for example a temporary {"100":100} pack for a one rupee test. Remove it again afterwards.
+# [vars]
+# CREDIT_PACKS = '{"100":100}'

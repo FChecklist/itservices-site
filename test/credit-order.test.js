@@ -85,12 +85,35 @@ describe("credit-order: Moneypenny only", () => {
     expect(b.orderId).toBe(a.orderId);
     expect(b.repeat).toBe(true);
     expect(orders.length).toBe(1);
-    expect((await order(body({ amount_minor: 100 }))).status).toBe(409);
+    expect((await order(body({ credits: 5100, amount_minor: 349900 }))).status).toBe(409); // a listed pack, but not the one filed under this payment_ref
     expect((await order(body({ payer_email: "other@example.com" }))).status).toBe(409);
   });
   test("odd input is refused: currency, tiny amount, bad e-mail, bad ids, bad credits", async () => {
     for (const bad of [{ currency: "EUR" }, { amount_minor: 99 }, { amount_minor: 1.5 }, { payer_email: "nope" }, { payment_ref: "a b" }, { game_id: "a b" }, { credits: 0 }]) expect((await order(body(bad))).status).toBe(400);
     expect(orders.length).toBe(0);
+  });
+  test("price list: every default pack is accepted at its own price", async () => {
+    const packs = { 3400: 239900, 5100: 349900, 6700: 469900, 8400: 589900, 10100: 709900, 16900: 1179900, 25300: 1769900, 42100: 2949900 };
+    for (const [c, a] of Object.entries(packs)) expect((await order(body({ payment_ref: "p" + c, credits: Number(c), amount_minor: a }))).status).toBe(200);
+  });
+  test("price list: a wrong amount for a listed pack is refused with 400, and no Razorpay order is made", async () => {
+    for (const a of [100, 239899, 239901, 349900, 5_000_000_00]) expect((await order(body({ amount_minor: a }))).status).toBe(400);
+    expect((await order(body({ currency: "USD" }))).status).toBe(400);
+    expect(orders.length).toBe(0);
+  });
+  test("price list: credits that are not a listed pack are refused with 400, whatever the amount", async () => {
+    for (const c of [1, 100, 3401, 999999]) expect((await order(body({ credits: c }))).status).toBe(400);
+    expect(orders.length).toBe(0);
+  });
+  test("price list: CREDIT_PACKS overrides the default (a one rupee test pack) and replaces it; a broken value refuses", async () => {
+    env.CREDIT_PACKS = '{"100":100}';
+    expect((await order(body({ credits: 100, amount_minor: 100 }))).status).toBe(200);
+    expect(orders[0].amount).toBe(100);
+    expect((await order(body({ payment_ref: "ord_BBB" }))).status).toBe(400);
+    expect((await order(body({ payment_ref: "ord_CCC", credits: 100, amount_minor: 101 }))).status).toBe(400);
+    env.CREDIT_PACKS = "not json";
+    expect((await order(body({ payment_ref: "ord_DDD" }))).status).toBe(503);
+    expect(orders.length).toBe(1);
   });
   test("the old direct order route still works for a game (nothing else changed)", async () => {
     const res = await plainOrderRoute({ request: new Request("https://x/api/pay/order", { method: "POST", headers: { "x-site-key": "bk" }, body: JSON.stringify({ site: BINGO, product: "corporate_bingo", plan: "bingo_pack_100", amount_minor: 239900, currency: "INR", payment_ref: "pay_1" }) }), env });

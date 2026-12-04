@@ -1,10 +1,19 @@
 import { json, readJson, authSite, rzpFetch, razorpayReady, txnIdOf, MNP_HOST } from "../../_lib.js";
 // POST /api/pay/credit-order   header x-site-key: <Moneypenny's key>.   Called ONLY by Moneypenny (the credit ledger). No game, console or browser calls this.
-// Opens ONE Razorpay order for a credit pack bought for a game. Moneypenny decides the amount (its fixed pack price, from its own list);
-// this service checks it is sane, files it, and returns what the payment window needs. Body:
+// Opens ONE Razorpay order for a credit pack bought for a game. Moneypenny names the pack and the amount, but the amount is not taken on trust:
+// this service holds its own price list (env.CREDIT_PACKS, a JSON object of credits -> amount in minor units, INR; unset = Moneypenny's live inr_packs, below)
+// and refuses with 400 any order whose credits is not in the list, or whose amount_minor or currency (INR) does not match that pack. Then it files the order
+// and returns what the payment window needs. Body:
 //   { site, payment_ref (Moneypenny's own order id), mp_order_ref?, credits, amount_minor, currency: "INR"|"USD", payer_email, game_id? }
 // Safe to call twice with the same payment_ref: the same Razorpay order comes back (a retry never makes a second order).
 // The payer e-mail is fixed HERE and kept on the order; credit-verify and the webhook report this one, never one typed into the card window later.
+// Moneypenny's live inr_packs (credits -> paise). The owner may override with the CREDIT_PACKS variable (JSON), for example {"100":100} for a one rupee test.
+const DEFAULT_PACKS = { "3400": 239900, "5100": 349900, "6700": 469900, "8400": 589900, "10100": 709900, "16900": 1179900, "25300": 1769900, "42100": 2949900 };
+function packsOf(env) {
+  if (env.CREDIT_PACKS === undefined || env.CREDIT_PACKS === null || String(env.CREDIT_PACKS).trim() === "") return DEFAULT_PACKS;
+  try { const p = typeof env.CREDIT_PACKS === "string" ? JSON.parse(env.CREDIT_PACKS) : env.CREDIT_PACKS; return p && typeof p === "object" && !Array.isArray(p) ? p : null; }
+  catch { return null; }
+}
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,24}$/;
 export async function onRequestPost({ request, env }) {
   const b = await readJson(request);
@@ -16,6 +25,11 @@ export async function onRequestPost({ request, env }) {
   if (!Number.isInteger(credits) || credits < 1 || credits > 1_000_000_000) return json({ error: "bad credits" }, 400);
   if (!Number.isInteger(amount) || amount < 100 || amount > 5_000_000_00) return json({ error: "bad amount" }, 400);
   if (cur !== "INR" && cur !== "USD") return json({ error: "bad currency" }, 400);
+  // price list: the credits must be a listed pack, in INR, at exactly the listed amount (a broken CREDIT_PACKS value refuses every order, it never falls back to the caller's number)
+  const packs = packsOf(env);
+  if (!packs) return json({ error: "credit price list is not valid" }, 503);
+  if (!Object.prototype.hasOwnProperty.call(packs, String(credits))) return json({ error: "unknown credit pack" }, 400);
+  if (cur !== "INR" || packs[String(credits)] !== amount) return json({ error: "amount does not match the pack price" }, 400);
   const ref = String(b.payment_ref ?? "");
   if (!/^[A-Za-z0-9_-]{1,60}$/.test(ref)) return json({ error: "bad payment_ref" }, 400);
   const payer = String(b.payer_email ?? "").trim().toLowerCase();

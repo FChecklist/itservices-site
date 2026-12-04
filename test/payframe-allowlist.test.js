@@ -19,6 +19,10 @@ describe("pay frame: parents that may open it", () => {
   test("every frame-ancestors origin is also in ALLOWED (the script would otherwise ignore the page the browser let in)", () => {
     for (const o of ancestors()) expect(allowed()).toContain(o);
   });
+  test("both directions: the frame-ancestors set equals the ALLOWED set (an ALLOWED origin the browser never lets in is dead)", () => {
+    expect([...new Set(allowed())].sort()).toEqual([...new Set(ancestors())].sort());
+    expect(allowed()).toHaveLength(new Set(allowed()).size);
+  });
   test("only exact https origins are listed: no wildcard, no bare 'rajatsir.com' apex, no http", () => {
     for (const o of [...allowed(), ...ancestors()]) expect(o).toMatch(/^https:\/\/[a-z0-9.-]+$/);
     expect(allowed().join(" ")).not.toContain("*");
