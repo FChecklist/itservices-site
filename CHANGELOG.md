@@ -11,7 +11,7 @@ Built (not yet deployed). The credit-order work of 20 Nov 2026 (branch `deploy/m
 - Pay frame parents: union of both lists, with `luckydraw.corporatetambola.com` added; the bare and `www` rajatsir.com origins stay out (only `startup.rajatsir.com`), as the 0.2.1 test requires.
 - The branch's own address test was removed; the site-rules guard of 0.2.1 covers the same words without writing them down. A test city name was made neutral.
 - Payment amounts are unchanged.
-- Audit fixes: `/api/pay/credit-order` now checks the order against a server price list (`CREDIT_PACKS`, default = Moneypenny's eight live INR packs) and refuses with 400 any credits not on the list or any amount or currency that does not match; the four `veridian-aios.com` origins are removed from the pay frame script's ALLOWED list (they were never in the frame-ancestors, so dead; live behaviour unchanged) and a test now checks the two lists are equal; test timeout raised to 120 s (`bunfig.toml`).
+- Audit fixes: `/api/pay/credit-order` now checks the order against a server price list (`CREDIT_PACKS`, default = Moneypenny's eight live INR packs) and refuses with 400 any credits not on the list or any amount or currency that does not match; the four `veridian-aios.com` origins are removed from the pay frame script's ALLOWED list (they were never in the frame-ancestors, so dead; live behaviour unchanged) and a test now checks the two lists are equal; test timeout raised to 120 s by `setDefaultTimeout(120000)` inside `test/site-rules.test.js` (the `bunfig.toml` setting is not honoured by bun 1.4.4, found by audit B; plain `bun test` now passes).
 
 ## 0.2.1 - 3 Dec 2026
 

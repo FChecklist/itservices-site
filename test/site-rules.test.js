@@ -3,7 +3,11 @@
 //  1b. One exception, owner ruling 3 Dec 2026: Terms section 9 (arbitration seat and courts) names the city of the owner's choice. The guard allows exactly that one sentence (ALLOWED_CLAUSE) and nothing else.
 //  2. The 139 mark is ONLY in Devanagari, first element of the body of every page and first thing in every e-mail body we send. It is a static symbol:
 //     marked lang="hi" translate="no" class "notranslate", and it appears in no language / translation file.
-import { describe, expect, test, beforeAll } from "bun:test";
+import { describe, expect, test, beforeAll, setDefaultTimeout } from "bun:test";
+
+// bunfig.toml [test] timeout is not honoured by bun 1.4.4 (audit its-B, 4 Dec 2026): these tests build the
+// whole site, so they set their own 120 s limit here, for tests and hooks alike.
+setDefaultTimeout(120000);
 import { readFileSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 import { makeD1 } from "./d1-sqlite.js";
