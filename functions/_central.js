@@ -3,7 +3,8 @@
 // 3) passes the untouched message on to the website the payment belongs to.
 // The website still checks the signature itself, so nothing here can forge a payment. A ledger failure never stops the pass-on,
 // and a failed pass-on answers 502 so Razorpay retries.
-import { SITE_CODES, ITS_HOST, testFromOf } from "./_lib.js";
+import { SITE_CODES, ITS_HOST, MNP_HOST, testFromOf } from "./_lib.js";
+import { queueCredit } from "./_mnp.js";
 import { sendTestReceipt } from "./_testmail.js";
 const enc = new TextEncoder();
 const hex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
@@ -48,6 +49,7 @@ export async function upsertPayment(db, now, ev, site, eventMs) {
       error_code=COALESCE(excluded.error_code,payment.error_code), error_description=COALESCE(excluded.error_description,payment.error_description), error_source=COALESCE(excluded.error_source,payment.error_source), error_step=COALESCE(excluded.error_step,payment.error_step), error_reason=COALESCE(excluded.error_reason,payment.error_reason), is_test=MAX(payment.is_test,excluded.is_test), test_from=COALESCE(payment.test_from,excluded.test_from)`)
     .bind(p.id, p.order_id ?? null, site, n.product ?? null, type, n.variation ?? null, ref, n.user ?? null, p.email ?? null, p.contact ?? null, p.currency ?? null, p.amount ?? null, p.method ?? null, status, p.international ? 1 : 0, JSON.stringify(n).slice(0, 1000), p.created_at ? p.created_at * 1000 : null, status === "paid" ? when : null, now, n.stream ?? "sales", n.variation ?? n.plan ?? null, fee, tax, Number(p.amount_refunded ?? 0) || 0, fee != null ? now : null,
       txn, ev.event === "payment.authorized" || p.status === "authorized" ? when : null, status === "failed" ? when : null, ...detailsOf(p), p.error_code ?? null, p.error_description ?? null, p.error_source ?? null, p.error_step ?? null, p.error_reason ?? null, isTest ? 1 : 0, isTest && site === ITS_HOST && n.test_from ? testFromOf(n.test_from) : null).run();
+  if (typeof n.game_id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(n.game_id)) await db.prepare("UPDATE payment SET game_id=COALESCE(game_id,?) WHERE rzp_payment_id=?").bind(n.game_id, p.id).run(); // the game this payment is for (migration 0014)
 }
 /** One Razorpay dispute (disp_...): the same dispute seen twice is one row, its status moves forward. */
 export async function upsertDispute(db, d, site) {
@@ -90,7 +92,7 @@ export async function handleRazorpayWebhook(request, env, defaultSite) {
   }
   const evId = request.headers.get("x-razorpay-event-id");
   if (db && evId) { try { if (await db.prepare("SELECT 1 FROM event_seen WHERE rzp_event_id=?").bind(evId).first()) return reply({ ok: true, duplicate: evId }, 200); } catch { /* process it */ } }
-  if (db) { try { await upsertPayment(db, now, ev, site, ev?.created_at ? ev.created_at * 1000 : now); const rf = ev?.payload?.refund?.entity; if (rf) await upsertRefund(db, rf, site); const dp = ev?.payload?.dispute?.entity; if (dp) await upsertDispute(db, dp, site); const st = ev?.payload?.settlement?.entity; if (st) await upsertSettlement(db, st); const tp = ev?.payload?.payment?.entity; if (tp?.id && site === ITS_HOST && (tp.status === "captured" || ev.event === "payment.captured")) await sendTestReceipt(env, db, tp.id, now); } catch (e) { await record(db, now, ev, true, "ledger error: " + String(e).slice(0, 120), site, null); } }
+  if (db) { try { await upsertPayment(db, now, ev, site, ev?.created_at ? ev.created_at * 1000 : now); const rf = ev?.payload?.refund?.entity; if (rf) await upsertRefund(db, rf, site); const dp = ev?.payload?.dispute?.entity; if (dp) await upsertDispute(db, dp, site); const st = ev?.payload?.settlement?.entity; if (st) await upsertSettlement(db, st); const tp = ev?.payload?.payment?.entity; if (tp?.id && site === ITS_HOST && (tp.status === "captured" || ev.event === "payment.captured")) await sendTestReceipt(env, db, tp.id, now); if (tp?.id && site === MNP_HOST && (tp.status === "captured" || ev.event === "payment.captured")) await queueCredit(env, db, tp.id, now); } catch (e) { await record(db, now, ev, true, "ledger error: " + String(e).slice(0, 120), site, null); } }
   return passOn(db, now, ev, true, site, raw, sig, "passed on", evId);
 }
 

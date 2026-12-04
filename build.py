@@ -204,6 +204,7 @@ PAGES["offline/index.html"] = head(f"You are offline · {CO}", "You are offline.
 
 PAGES["404.html"] = head(f"Page not found · {CO}", "Page not found.", "/404.html", "noindex, follow") +'''<main id="main"><div class="doc"><h1>That page is not here</h1><p>Please go back to the <a href="/">home page</a> or <a href="/contact/">get in touch</a>.</p></div></main>''' + foot()
 PAGES["console/index.html"] = open(os.path.join(HERE, "static", "console.html"), encoding="utf-8").read()  # private owner console: not in the sitemap, not linked, noindex; its numbers come from /api/console/data after sign-in
+PAGES["console/visitors/index.html"] = open(os.path.join(HERE, "static", "visitors.html"), encoding="utf-8").read()  # private owner visitor dashboard: same rules as the console (noindex, not linked, numbers come from /api/console/visitors after sign-in)
 PATHS = ["/", "/about/", "/contact/", "/terms/", "/privacy/", "/refund/", "/shipping/"]
 
 def write(rel, content):
@@ -219,9 +220,12 @@ PAYFRAME_HTML = """<!doctype html>
 _MARKCSS = "".join(l.strip() for l in open(os.path.join(HERE, "site.css"), encoding="utf-8") if l.startswith(".mark139"))
 assert _MARKCSS.count(".mark139{") == 1 and _MARKCSS.count(".mark139 span{") == 1
 PAYFRAME_HTML = PAYFRAME_HTML.replace("@@MARKCSS@@", _MARKCSS).replace("@@MARK@@", MARK139)
+# The visitor dashboard (from the credit-order branch) gets the same mark at build time, first in its body, so the Devanagari mark stays only in the files that draw it.
+assert PAGES["console/visitors/index.html"].count("</style></head><body>") == 1
+PAGES["console/visitors/index.html"] = PAGES["console/visitors/index.html"].replace("</style></head><body>", _MARKCSS + "</style></head><body>" + MARK139, 1)
 PAYFRAME_JS = """// Runs Razorpay Checkout for an approved parent page. The parent sends the order; the result goes back to the parent only. Nothing is stored here.
 (function () {
-  var ALLOWED = ["https://corporatetambola.com", "https://www.corporatetambola.com", "https://games.corporatetambola.com", "https://housie.corporatetambola.com", "https://console.corporatetambola.com", "https://bingo.corporatetambola.com", "https://tictactoe.corporatetambola.com", "https://snakes.corporatetambola.com", "https://luck.corporatetambola.com", "https://corporate-tambola.pages.dev", "https://rajat-agarwal-startup-coach.pages.dev", "https://startup.rajatsir.com", "https://veridian-aios.com", "https://www.veridian-aios.com", "https://dpdp.veridian-aios.com", "https://app.veridian-aios.com"];
+  var ALLOWED = ["https://corporatetambola.com", "https://www.corporatetambola.com", "https://games.corporatetambola.com", "https://housie.corporatetambola.com", "https://console.corporatetambola.com", "https://bingo.corporatetambola.com", "https://tictactoe.corporatetambola.com", "https://snakes.corporatetambola.com", "https://luck.corporatetambola.com", "https://luckydraw.corporatetambola.com", "https://corporate-tambola.pages.dev", "https://rajat-agarwal-startup-coach.pages.dev", "https://startup.rajatsir.com"];
   var okOrigin = function (o) { return ALLOWED.indexOf(o) >= 0 || /^http:[/][/](localhost|127[.]0[.]0[.]1)(:[0-9]+)?$/.test(o); };
   var parentWin = window.parent, started = false;
   if (parentWin === window) return;
@@ -255,7 +259,7 @@ for rel, c in PAGES.items(): write(rel, c)
 shutil.copy(os.path.join(HERE, "site.css"), os.path.join(OUT, "site.css"))
 shutil.copytree(os.path.join(HERE, "fonts"), os.path.join(OUT, "fonts"), dirs_exist_ok=True)
 write("payframe/index.html", PAYFRAME_HTML); write("payframe/pay.js", PAYFRAME_JS)
-for name in [n for n in os.listdir(os.path.join(HERE, "static")) if n != "console.html"]: shutil.copy(os.path.join(HERE, "static", name), os.path.join(OUT, name))  # icons, og.png, manifest, service worker, pwa.js, paytest.js
+for name in [n for n in os.listdir(os.path.join(HERE, "static")) if n not in ("console.html", "visitors.html")]: shutil.copy(os.path.join(HERE, "static", name), os.path.join(OUT, name))  # icons, og.png, manifest, service worker, pwa.js, paytest.js
 write("logo.svg", LOGO)
 write("robots.txt", f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}/sitemap.xml\n")
 write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(f"<url><loc>{SITE_URL}{p}</loc><changefreq>monthly</changefreq></url>\n" for p in PATHS) + "</urlset>\n")
@@ -271,7 +275,7 @@ write("_headers", """/*
   ! Permissions-Policy
   Referrer-Policy: strict-origin-when-cross-origin
   Cache-Control: no-cache
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src https://api.razorpay.com https://checkout.razorpay.com https://lumberjack.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; frame-ancestors https://corporatetambola.com https://www.corporatetambola.com https://games.corporatetambola.com https://housie.corporatetambola.com https://console.corporatetambola.com https://bingo.corporatetambola.com https://tictactoe.corporatetambola.com https://snakes.corporatetambola.com https://luck.corporatetambola.com https://corporate-tambola.pages.dev https://rajat-agarwal-startup-coach.pages.dev https://startup.rajatsir.com; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src https://api.razorpay.com https://checkout.razorpay.com https://lumberjack.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; frame-ancestors https://corporatetambola.com https://www.corporatetambola.com https://games.corporatetambola.com https://housie.corporatetambola.com https://console.corporatetambola.com https://bingo.corporatetambola.com https://tictactoe.corporatetambola.com https://snakes.corporatetambola.com https://luck.corporatetambola.com https://luckydraw.corporatetambola.com https://corporate-tambola.pages.dev https://rajat-agarwal-startup-coach.pages.dev https://startup.rajatsir.com; base-uri 'none'; form-action 'none'
 /paytest/*
   ! Content-Security-Policy
   ! Permissions-Policy

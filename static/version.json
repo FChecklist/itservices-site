@@ -1,13 +1,18 @@
 {
   "name": "itservices-site",
   "product": "itservices-site",
-  "version": "0.2.1",
-  "released": "2026-12-03",
-  "releasedAt": "2026-12-03T09:01:12Z",
-  "releasedAtIST": "2026-12-03T14:31:12+05:30",
-  "commit": "c54f910",
-  "notes": "Pay frame carries the 139 mark; owner wording rules; Terms section 9 names the arbitration seat. See CHANGELOG.md.",
+  "version": "0.2.2",
+  "released": "2026-12-04",
+  "releasedAt": "2026-12-04T17:57:12Z",
+  "releasedAtIST": "2026-12-04T23:27:12+05:30",
+  "commit": "a3c1464",
+  "notes": "Credit orders for Moneypenny brought back on top of 0.2.1. See CHANGELOG.md.",
   "changes": [
+    {
+      "version": "0.2.2",
+      "releasedAt": "2026-12-04T17:57:12Z",
+      "notes": "Credit orders for Moneypenny brought back on top of 0.2.1. Built, not yet deployed."
+    },
     {
       "version": "0.2.1",
       "releasedAt": "2026-12-03T09:01:12Z",
