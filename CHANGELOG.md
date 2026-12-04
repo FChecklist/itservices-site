@@ -2,6 +2,16 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.2.2 - 4 Dec 2026
+
+Built (not yet deployed). The credit-order work of 20 Nov 2026 (branch `deploy/mnp-credit-orders-2026-11-20`) was live before 0.2.1, and 0.2.1 was deployed from master without it. This release merges it back so Moneypenny can buy credits through this site again.
+
+- Back: `/api/pay/credit-order`, `/api/pay/credit-verify`, `/api/pay/credit-outbox-run`, `functions/_mnp.js`, migrations 0014 (game id) and 0015 (credit orders), the owner visitor page at `/console/visitors/`.
+- Kept from 0.2.1: the 139 mark (now also on the visitor page, added at build time), the Terms wording, the rupee sign.
+- Pay frame parents: union of both lists, with `luckydraw.corporatetambola.com` added; the bare and `www` rajatsir.com origins stay out (only `startup.rajatsir.com`), as the 0.2.1 test requires.
+- The branch's own address test was removed; the site-rules guard of 0.2.1 covers the same words without writing them down. A test city name was made neutral.
+- Payment amounts are unchanged.
+
 ## 0.2.1 - 3 Dec 2026
 
 Built (not yet deployed; deploy needs the owner's go-ahead). Four owner rulings of 3 Dec 2026. Payment amounts, the pay-frame allowed list and its frame-ancestors are unchanged.
