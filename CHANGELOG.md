@@ -2,6 +2,15 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.3.0 - 6 Dec 2026
+
+Built (not yet deployed). Owner decisions 6 Dec 2026: Bingo, Housie and Lucky Draw are priced in INR (India) and US$ (rest of world); Razorpay international payments are on; no GST on US$ payments. Payee, gateway and signature checks are unchanged.
+
+- `/api/pay/credit-order` accepts `USD` as well as `INR` (anything else: 400, nothing sent to Razorpay). A US$ order is checked against its own list `DEFAULT_PACKS_USD` (credits -> cents, the one table: 3,400 credits = US$34 ... 42,100 = US$421; override `CREDIT_PACKS_USD`); an INR order against the INR list as before. The amount goes to Razorpay in the smallest unit (paise or cents) with the currency; the order row keeps the currency.
+- The webhook already files and forwards the payment's own currency (payment.currency, credit_outbox.currency); unchanged.
+- Receipt (`receiptOf`): a US$ payment shows `US$` and no GST line; the INR receipt text is unchanged.
+- Tests: `test/currency.test.js`.
+
 ## 0.2.2 - 4 Dec 2026
 
 Built (not yet deployed). The credit-order work of 20 Nov 2026 (branch `deploy/mnp-credit-orders-2026-11-20`) was live before 0.2.1, and 0.2.1 was deployed from master without it. This release merges it back so Moneypenny can buy credits through this site again.
