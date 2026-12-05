@@ -8,7 +8,7 @@ Built (not yet deployed). Owner decisions 6 Dec 2026: Bingo, Housie and Lucky Dr
 
 - `/api/pay/credit-order` accepts `USD` as well as `INR` (anything else: 400, nothing sent to Razorpay). A US$ order is checked against its own list `DEFAULT_PACKS_USD` (credits -> cents, the one table: 3,400 credits = US$34 ... 42,100 = US$421; override `CREDIT_PACKS_USD`); an INR order against the INR list as before. The amount goes to Razorpay in the smallest unit (paise or cents) with the currency; the order row keeps the currency.
 - The webhook already files and forwards the payment's own currency (payment.currency, credit_outbox.currency); unchanged.
-- Receipt (`receiptOf`): a US$ payment shows `USD 34` (the site wording guard forbids the bare letters "US") and no GST line; the INR receipt text is unchanged.
+- Receipt (`receiptOf`): a US$ payment shows `US$34` (owner wording; the wording guard now allows the exact token `US$` and still refuses a whole-word "us", BOSS ruling 6 Dec 2026) and no GST line; the INR receipt text is unchanged.
 - Tests: `test/currency.test.js`.
 
 ## 0.2.2 - 4 Dec 2026
