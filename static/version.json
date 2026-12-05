@@ -1,1 +1,1 @@
-{"name":"itservices-site","version":"0.2.2","released":"2026-12-04","notes":"Credit orders for Moneypenny brought back on top of 0.2.1. See CHANGELOG.md."}
+{"name":"itservices-site","version":"0.3.0","released":"2026-12-06","notes":"Credit orders in INR or US$ from the one price table; no GST line on a US$ receipt. See CHANGELOG.md."}

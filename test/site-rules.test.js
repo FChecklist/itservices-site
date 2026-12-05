@@ -230,7 +230,16 @@ describe("the 139 mark is in no language / translation file, and in no Latin or 
 // No we / our / us, no "erase", no "free" / "free of charge", no "Rs" (the rupee sign is used) in the pages, build.py or the e-mails.
 // Words are matched whole and in any case; "we'll", "Our", "RS" are caught, "freedom"/"user"/"focus" are not.
 const WORDING = /(?<![\w'-])(we|our|ours|ourselves|us|erase|erased|erases|erasing|erasure|free|rs)(?![\w-])/gi;
-const wordingHits = (text) => [...String(text).matchAll(WORDING)].map((m) => m[0]);
+// BOSS ruling 6 Dec 2026: the owner's currency token "US$" (exact, capital letters, with the dollar sign) is allowed; a whole-word "us" is still refused.
+const wordingHits = (text) => [...String(text).replace(/(?<![\w'-])US\$/g, "").matchAll(WORDING)].map((m) => m[0]);
+describe("owner wording: the US$ token", () => {
+  test("US$34 and the country name pass; whole-word us (any case) and us$ / Us$ are still caught", () => {
+    expect(wordingHits("Amount: US$34. Paid from the United States.")).toEqual([]);
+    expect(wordingHits("Write to us today")).toEqual(["us"]);
+    expect(wordingHits("US citizens")).toEqual(["US"]);
+    expect(wordingHits("us$34 Us$34")).toEqual(["us", "Us"]);
+  });
+});
 const visible = (html) => html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<(?!\/?[a-z])/gi, "<");
 describe("owner wording: no we/our/us, erase, free, free of charge or Rs", () => {
   const SOURCES = ["build.py", "tools/ufooter.py", "static/paytest.js", "static/console.js", "static/console.html", "functions/_testmail.js", "functions/_report.js"];
