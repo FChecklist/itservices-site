@@ -50,3 +50,25 @@ Built (not yet deployed; deploy needs the owner's go-ahead).
 - Test strengthened (nothing loosened): a new check moves the clock given to the retention job to four moments and expects 0, 1, 1 and 2 unpaid orders past their 30 days; the route test now also seeds a 40-day-old unpaid order and expects it gone, so a job or route that ignores the real clock fails.
 - Adds `static/version.json` and this file (the repository had neither).
 - Reviewed, not changed: the pay frame's `ALLOWED` list in `payframe/pay.js` and the `frame-ancestors` header for `/payframe/*` list different origins (see the pull request description).
+
+## 0.1.0 - 14 Nov 2026 (first numbered state, written down later)
+
+The repository had no version number. The state at commit 2a3dd8e (14 Nov 2026, 18:08 IST) is called 0.1.0. Nothing in the site or the payment code changed to give it a number.
+
+### History before version numbers
+
+These milestones come from the master line of the git history (dates in IST). They were not numbered at the time and are all part of 0.1.0. Work of 1 to 20 Nov 2026 that was deployed from a separate branch (game id in the ledger, visitor dashboard, credit orders) is described under 0.2.2.
+
+- **14 Nov 2026** - Knowledge map added: what this repository is for and what the other repositories are for.
+- **1 Nov 2026** - Corporate Lucky Draw registered in the central payment service.
+- **29 Oct 2026** - Home page and footer stop advertising products; the site is generic again, with no product, price or other-site reference.
+- **27 Oct 2026** - Owner console: sign-in with lock-out, numbers for all sites, one-time Rs 0 prospect links, option to make one game free, and a form to make the next game for a prospect. The payment window also accepts the housie. and console. corporatetambola.com addresses as parents.
+- **22 Oct 2026** - Home page redesigned (30 years end to end, AI in existing software, owner's portrait, fewer words).
+- **15 Oct 2026** - Payment frame accepts the new corporatetambola.com addresses. Owner mail now goes to the official owner address.
+- **14 Oct 2026** - Rs 1 payment test, uniform footer, brighter installable site (app icons, offline page), privacy of the ledger copies. Central ledger forwards the Razorpay event id to the site; reconcile can file earlier untagged payments under their website. Footer column titles are labels, not headings.
+- **13 Oct 2026** - Ledger part 2: failed attempts, bank references, disputes, settlements, owner report, site summary. Names for every site and product, reconcile endpoint. Delivery, cancellation, refund and product policies; all-rights-reserved notice.
+- **12 Oct 2026** - Central payment ledger and webhook: one Razorpay webhook for every site, recorded in the D1 database and passed on to the site; owner-only ledger read. Ledger v2 with payouts, central order and verify API per site key, master ledger and tax summary views. Plan catalog, Corporate Bingo and the games still to come registered. Webhook routing for DPDP events.
+- **11 Oct 2026** - Payment frame page for Corporate Tambola (the Razorpay window runs on this registered site); also serves the startup coaching page and veridian-aios.com (DPDP). Pricing lists DPDP and the coaching program.
+- **10 Oct 2026** - Webhook relay for Corporate Tambola. Address and phone format added.
+- **9 Oct 2026** - First version of the "IT Services by Rajat Agarwal" website with the policy pages Razorpay asks for (about, contact, privacy, terms).
+
