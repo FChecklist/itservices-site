@@ -49,7 +49,7 @@ describe("receipt", () => {
   const row = { payer_user: "A", txn_id: "ITS-1", rzp_payment_id: "pay_1", captured_ms: Date.now() };
   test("US$ receipt: US$ amount, no GST line", () => {
     const r = receiptOf({ ...row, amount_minor: 3400, currency: "USD" });
-    expect(r.text).toContain("US$34");
+    expect(r.text).toContain("USD 34");
     expect(r.text + r.html).not.toContain("GST");
   });
   test("INR receipt unchanged", () => {

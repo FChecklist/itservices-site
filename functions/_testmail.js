@@ -11,7 +11,7 @@ const CONTACT = "rajatsiroffice@gmail.com";
 
 /** The receipt text and html for one test payment row. */
 export function receiptOf(row) {
-  const name = String(row.payer_user || "").trim(), when = stamp(row.captured_ms ?? Date.now()), usd = String(row.currency ?? "INR").toUpperCase() === "USD", amt = (usd ? "US$" : "₹") + (Number(row.amount_minor || 0) / 100).toFixed(2).replace(/\.00$/, ""), gst = usd ? "" : " (no GST is charged)";
+  const name = String(row.payer_user || "").trim(), when = stamp(row.captured_ms ?? Date.now()), usd = String(row.currency ?? "INR").toUpperCase() === "USD", amt = (usd ? "USD " : "₹") + (Number(row.amount_minor || 0) / 100).toFixed(2).replace(/\.00$/, ""), gst = usd ? "" : " (no GST is charged)";
   const lines = [`Hello${name ? " " + name : ""},`, "", `Thank you. Your payment test of ${amt} worked. Nothing was bought and nothing else will happen.`, "",
     `Receipt number: ${row.txn_id}`, `Razorpay payment: ${row.rzp_payment_id}`, `Date: ${when}`, `Amount: ${amt}${gst}`, `Paid to: ${SELLER}`, "",
     "A payment test is not refunded.", `Questions: ${CONTACT}`];
