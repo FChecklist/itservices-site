@@ -2,6 +2,15 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.3.1 - 8 Dec 2026
+
+Built (not yet deployed). Audit defect D2 (owner rule: no agree tick boxes or Accept buttons anywhere).
+
+- `/paytest/`: the agree tick box is removed and the Pay button is ready at once. Under the button: "This ₹1 test buys nothing and is not refunded. Read the Terms and Conditions and the Refund Policy."
+- Server unchanged: the page still sends `consent: true` when Pay is pressed. The page script is loaded as `/paytest.js?v=0.3.1` so a browser holding the old cached script gets the new one.
+- Amounts, payee and the Terms and Refund pages are unchanged.
+- Tests: `test/no-agree.test.js`.
+
 ## 0.3.0 - 6 Dec 2026
 
 **Live status (corrected 7 Dec 2026, docs only; the "Built (not yet deployed)" words below were written before the deploy):** LIVE since 6 Dec 2026 00:59 IST (19:29:11 UTC on 5 Dec). Cloudflare Pages deploy `5e492f47`, rollback `78019549` (0.2.2). Live `/version.json` reads 0.3.0 (released 2026-12-06); it carries no commit field. Code commit `6aae551` (PR #9, merge `0cdbe05`). Two independent PASS audits. The US$ path is live but not proven until the first real US$ payment.

@@ -1,1 +1,1 @@
-{"name":"itservices-site","version":"0.3.0","released":"2026-12-06","notes":"Credit orders in INR or US$ from the one price table; no GST line on a US$ receipt. See CHANGELOG.md."}
+{"name":"itservices-site","version":"0.3.1","released":"2026-12-08","notes":"Payment test page: the agree tick box is gone; a Terms link is shown under the Pay button. See CHANGELOG.md."}
