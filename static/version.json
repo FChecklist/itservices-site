@@ -1,1 +1,42 @@
-{"name":"itservices-site","version":"0.3.0","released":"2026-12-06","notes":"Credit orders in INR or US$ from the one price table; no GST line on a US$ receipt. See CHANGELOG.md."}
+{
+  "name": "itservices-site",
+  "product": "itservices-site",
+  "version": "0.3.0",
+  "released": "2026-12-06",
+  "releasedAt": "2026-12-05T19:30:04Z",
+  "releasedAtIST": "2026-12-06T01:00:04+05:30",
+  "commit": "0cdbe05",
+  "notes": "Credit orders in INR or US$ from the one price table; no GST line on a US$ receipt. See CHANGELOG.md.",
+  "changes": [
+    {
+      "version": "0.3.0",
+      "releasedAt": "2026-12-05T19:30:04Z",
+      "notes": "Credit orders in INR or US$ from the one price table; no GST line on a US$ receipt. Built, not yet deployed."
+    },
+    {
+      "version": "0.2.2",
+      "releasedAt": "2026-12-04T17:57:12Z",
+      "notes": "Credit orders for Moneypenny brought back on top of 0.2.1. Built, not yet deployed."
+    },
+    {
+      "version": "0.2.1",
+      "releasedAt": "2026-12-03T09:01:12Z",
+      "notes": "Pay frame carries the 139 mark; owner wording rules; Terms section 9 names the arbitration seat. Built, not yet deployed."
+    },
+    {
+      "version": "0.2.0",
+      "releasedAt": "2026-12-02T12:34:38Z",
+      "notes": "No seller address (India only) and the Devanagari 139 mark on every page and e-mail. Built, not yet deployed."
+    },
+    {
+      "version": "0.1.1",
+      "releasedAt": "2026-12-02",
+      "notes": "Retention test now follows the real clock (test fix only). Added version.json and CHANGELOG.md. Built, not yet deployed."
+    },
+    {
+      "version": "0.1.0",
+      "releasedAt": "2026-11-14T12:38:22Z",
+      "notes": "First numbered state: the site and central ledger as at commit 2a3dd8e (14 Nov 2026, 18:08 IST). No behaviour change."
+    }
+  ]
+}
