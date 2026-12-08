@@ -4,6 +4,8 @@ Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/vers
 
 ## 0.3.0 - 6 Dec 2026
 
+**Live status (corrected 7 Dec 2026, docs only; the "Built (not yet deployed)" words below were written before the deploy):** LIVE since 6 Dec 2026 00:59 IST (19:29:11 UTC on 5 Dec). Cloudflare Pages deploy `5e492f47`, rollback `78019549` (0.2.2). Live `/version.json` reads 0.3.0 (released 2026-12-06); it carries no commit field. Code commit `6aae551` (PR #9, merge `0cdbe05`). Two independent PASS audits. The US$ path is live but not proven until the first real US$ payment.
+
 Built (not yet deployed). Owner decisions 6 Dec 2026: Bingo, Housie and Lucky Draw are priced in INR (India) and US$ (rest of world); Razorpay international payments are on; no GST on US$ payments. Payee, gateway and signature checks are unchanged.
 
 - `/api/pay/credit-order` accepts `USD` as well as `INR` (anything else: 400, nothing sent to Razorpay). A US$ order is checked against its own list `DEFAULT_PACKS_USD` (credits -> cents, the one table: 3,400 credits = US$34 ... 42,100 = US$421; override `CREDIT_PACKS_USD`); an INR order against the INR list as before. The amount goes to Razorpay in the smallest unit (paise or cents) with the currency; the order row keeps the currency.
@@ -12,6 +14,8 @@ Built (not yet deployed). Owner decisions 6 Dec 2026: Bingo, Housie and Lucky Dr
 - Tests: `test/currency.test.js`.
 
 ## 0.2.2 - 4 Dec 2026
+
+**Live status (corrected 7 Dec 2026, docs only):** LIVE from 4 Dec 2026 23:27:34 IST (deploy `681d0fae`, rollback `9b738fe0`, commit `a3c1464`, PR #8; the same commit was re-uploaded on 5 Dec); superseded live by 0.3.0.
 
 Built (not yet deployed). The credit-order work of 20 Nov 2026 (branch `deploy/mnp-credit-orders-2026-11-20`) was live before 0.2.1, and 0.2.1 was deployed from master without it. This release merges it back so Moneypenny can buy credits through this site again.
 
@@ -24,6 +28,8 @@ Built (not yet deployed). The credit-order work of 20 Nov 2026 (branch `deploy/m
 
 ## 0.2.1 - 3 Dec 2026
 
+**Live status (corrected 7 Dec 2026, docs only):** LIVE from 3 Dec 2026 (deploy `9b738fe0`, rollback `ab4db358` = 0.2.0; PR #7 merge `c54f910`); superseded live by 0.2.2.
+
 Built (not yet deployed; deploy needs the owner's go-ahead). Four owner rulings of 3 Dec 2026. Payment amounts, the pay-frame allowed list and its frame-ancestors are unchanged.
 
 - 139 mark on `/payframe/` too: first element of its body, drawn with the two `.mark139` rules of `site.css` copied verbatim into the frame's own style block. The site-rules test no longer exempts the pay frame. The e-mail mark now carries the home-site declarations verbatim (position, top, left, right, margin, padding, z-index and the rest; it had a different margin and lacked several), and a test pins them.
@@ -32,6 +38,8 @@ Built (not yet deployed; deploy needs the owner's go-ahead). Four owner rulings 
 - CI: the site-rules test calls `python3` instead of `python`.
 
 ## 0.2.0 - 2 Dec 2026
+
+**Live status (corrected 7 Dec 2026, docs only):** LIVE from 2 Dec 2026 (deploy `ab4db358`, rollback `51fa2067`; PR #6 squash-merge `48434c1`); superseded live by 0.2.1.
 
 Built (not yet deployed; deploy needs the owner's go-ahead). Two owner rulings of 2 Dec 2026.
 
