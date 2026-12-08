@@ -5,10 +5,10 @@
   var FROMS = ["COA", "IDX", "DPD", "ITS"];
   var from = (new URLSearchParams(location.search).get("from") || "ITS").toUpperCase();
   if (FROMS.indexOf(from) < 0) from = "ITS";
-  var form = $("pt-form"), box = $("pt-consent"), go = $("pt-go"), msg = $("pt-msg"), done = $("pt-done"), busy = false;
+  var form = $("pt-form"), go = $("pt-go"), msg = $("pt-msg"), done = $("pt-done"), busy = false;
   if (!form) return;
   var say = function (t, kind) { msg.textContent = t || ""; msg.className = "pt-msg" + (t ? " " + (kind || "bad") : ""); msg.hidden = !t; };
-  var sync = function () { go.disabled = busy || !box.checked; go.setAttribute("aria-disabled", String(go.disabled)); };
+  var sync = function () { go.disabled = busy; go.setAttribute("aria-disabled", String(go.disabled)); };
   var post = function (path, body) {
     return fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || "Something went wrong. Please try again."); e.status = r.status; throw e; } return j; });
@@ -35,12 +35,11 @@
       throw new Error("Razorpay has not confirmed the payment yet. If money was taken it will be returned, and the receipt is e-mailed once it is confirmed.");
     });
   };
-  box.addEventListener("change", sync); sync();
-  $("pt-again").addEventListener("click", function () { done.hidden = true; form.hidden = false; box.checked = false; say(""); sync(); $("pt-name").focus(); });
+  sync();
+  $("pt-again").addEventListener("click", function () { done.hidden = true; form.hidden = false; say(""); sync(); $("pt-name").focus(); });
   form.addEventListener("submit", function (e) {
     e.preventDefault(); if (busy) return;
     var name = $("pt-name").value.trim(), email = $("pt-email").value.trim();
-    if (!box.checked) return say("Please tick the box to continue.");
     if (name.length < 2) return say("Please enter your name.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return say("Please enter a valid e-mail address.");
     busy = true; sync(); say("Opening the payment window...", "info"); go.textContent = "Please wait...";
