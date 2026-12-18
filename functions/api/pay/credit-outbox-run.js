@@ -1,11 +1,17 @@
 import { json, same } from "../../_lib.js";
 import { runCreditOutbox } from "../../_mnp.js";
-// POST /api/pay/credit-outbox-run   header x-reconcile-key: <RECONCILE_KEY>   (the scheduler calls it every 30 minutes, with /api/pay/reconcile)
+// POST /api/pay/credit-outbox-run   header x-reconcile-key: <RECONCILE_KEY>
+// Who calls it (PAY-FIX-1, 18 Dec 2026): Moneypenny's Worker, on its 5-minute cron (moneypenny src/scheduled.js callItsCreditSweep).
+// That cron exists only once moneypenny PR #20 is merged and deployed; until then nothing in this repository calls this route.
+// That Worker must hold the SAME RECONCILE_KEY value as this site (a secret, set by the owner; the value is never written in code).
+// An older 30-minute scheduler, if one exists, may also call it (UNVERIFIED: no scheduler is set up in this repository).
+// Calling it twice is harmless: a payment that Moneypenny has accepted is not sent again (Moneypenny ignores repeats), and a second call finds nothing new to send.
 // Tells Moneypenny about captured credit payments it has not been told about yet (a webhook that never came, or Moneypenny was down).
 // Counts only in the answer; no e-mail leaves this route.
 //   ?requeue=1  gives every dead row a fresh start (after a person fixed the key, the clock or Moneypenny).
-// ALERT: when any row is dead, the answer is HTTP 503 with alert "credit_push_dead", so the scheduler's own failure notice reaches the owner
-// (a customer paid and the credits did not arrive). It stays 503 until the rows are sent or dealt with.
+// ALERT: when any row is dead, the answer is HTTP 503 with alert "credit_push_dead". This route sends no e-mail itself. The Moneypenny cron
+// writes the answer (status, dead_total) to its Worker log and does not e-mail anyone either, so no owner notice exists yet: the owner sees a
+// dead row only by reading that log or by calling this route. It stays 503 until the rows are sent or dealt with.
 export async function onRequestPost({ request, env }) {
   if (!env.RECONCILE_KEY || !same(request.headers.get("x-reconcile-key") ?? "", env.RECONCILE_KEY)) return new Response("Not found", { status: 404 });
   const out = await runCreditOutbox(env, env.DB, Date.now(), 25, { requeue: new URL(request.url).searchParams.get("requeue") === "1" });
