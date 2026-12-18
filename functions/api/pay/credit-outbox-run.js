@@ -1,6 +1,10 @@
 import { json, same } from "../../_lib.js";
 import { runCreditOutbox } from "../../_mnp.js";
-// POST /api/pay/credit-outbox-run   header x-reconcile-key: <RECONCILE_KEY>   (the scheduler calls it every 30 minutes, with /api/pay/reconcile)
+// POST /api/pay/credit-outbox-run   header x-reconcile-key: <RECONCILE_KEY>
+// Who calls it (PAY-FIX-1, 18 Dec 2026): Moneypenny's Worker, on its 5-minute cron (moneypenny src/scheduled.js callItsCreditSweep).
+// That Worker must hold the SAME RECONCILE_KEY value as this site (a secret, set by the owner; the value is never written in code).
+// An older 30-minute scheduler, if one exists, may also call it (UNVERIFIED: no scheduler is set up in this repository).
+// Calling it twice is harmless: each captured payment is delivered once, and a second call finds nothing new to send.
 // Tells Moneypenny about captured credit payments it has not been told about yet (a webhook that never came, or Moneypenny was down).
 // Counts only in the answer; no e-mail leaves this route.
 //   ?requeue=1  gives every dead row a fresh start (after a person fixed the key, the clock or Moneypenny).

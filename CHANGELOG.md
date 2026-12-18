@@ -2,6 +2,14 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.3.2 - 18 Dec 2026 (PAY-FIX-1, finding C2: who calls the credit outbox run; comment and docs only, NOT deployed)
+In plain words: a captured payment is credited only when this route is called. The route had no caller in this repository. This version does not change the route. It says who calls it now.
+- Changed: `functions/api/pay/credit-outbox-run.js` header comment. It names Moneypenny's Worker (5-minute cron, `src/scheduled.js` `callItsCreditSweep`) as the caller, and says the Worker must hold the same `RECONCILE_KEY` value (secret name only).
+- Not changed: the route's code, its key check, its answers and its 503 "credit_push_dead" alert.
+- Owner action needed: set `RECONCILE_KEY` on the Worker `moneypenny` to the same value as on this site. UNVERIFIED: whether it is set, and whether any older 30-minute scheduler calls this route.
+- Tests: none added (no behaviour change). The existing test suite was run.
+- Not covered: the cron itself (Moneypenny 0.5.6, see its CHANGELOG); no deploy; no live call.
+
 ## 0.3.1 - 8 Dec 2026
 
 Built (not yet deployed). Audit defect D2 (owner rule: no agree tick boxes or Accept buttons anywhere).

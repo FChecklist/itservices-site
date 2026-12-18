@@ -1,1 +1,1 @@
-{"name":"itservices-site","version":"0.3.1","released":"2026-12-08","notes":"Payment test page: the agree tick box is gone; a Terms link is shown under the Pay button. See CHANGELOG.md."}
+{"name":"itservices-site","version":"0.3.2","released":"2026-12-18","notes":"Comment and docs only (PAY-FIX-1): the credit outbox route names its caller, Moneypenny 5-minute cron. Not deployed. See CHANGELOG.md."}
