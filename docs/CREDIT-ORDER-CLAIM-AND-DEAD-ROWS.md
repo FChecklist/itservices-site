@@ -96,7 +96,7 @@ For each row, look up the payment_ref in Moneypenny, then search the Razorpay da
 ## 8. How the tests run
 
 - `.github/workflows/ci.yml` runs `bun test test/` (Bun 1.3.14) on every push and pull request, job `test`.
-- Manual run with `base_proof`: `tools/base-proof.sh` runs each of the 31 tests alone against master a11a5ec and exits 1 unless the split is 8 pass and 22 fail.
+- Manual run with `base_proof`: `tools/base-proof.sh` runs each of the 31 tests alone against master a11a5ec and exits 1 unless the split is 8 pass and 23 fail.
 - Manual run with `mutation`: `tools/mutation-check.sh` runs the four mutations in section 3 and exits 1 unless each one makes a test fail. It refuses to run on a dirty tree.
 - The workflow reads the repository and uses no secrets.
 - The counts for the current head and their run IDs are in the pull request description.

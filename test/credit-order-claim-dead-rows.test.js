@@ -378,8 +378,12 @@ describe("audit PAY3-B3: a stalled reply body, a failed claim DELETE, and a game
 });
 
 describe("deploy window: the 0.3.3 code WITHOUT migration 0016 loses no recorded order", () => {
-  test("with the unique index absent, two concurrent calls each record their own order: two ids returned, both rows recorded, none left as a claim", async () => {
+  test("with the unique index absent and both prior lookups hidden (the race), two calls get two orders, both recorded, none left as a claim", async () => {
     d.raw.exec("DROP INDEX pay_order_credit_ref_uq");
+    // hide the first prior lookup of each of the two calls, so both claim (the window the index would otherwise close)
+    let hidden = 0;
+    const real = env.DB;
+    env.DB = { batch: real.batch, prepare: (s) => { if (hidden < 2 && s.startsWith("SELECT * FROM pay_order WHERE site=? AND site_payment_ref=? AND product=")) { hidden++; return { bind: () => ({ first: async () => null }) }; } return real.prepare(s); } };
     orderDelayMs = 30;
     const [a, b] = await Promise.all([order(), order()]);
     expect(a.status).toBe(200);
