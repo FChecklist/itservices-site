@@ -22,6 +22,7 @@ Limits (stated):
 - Two paid duplicate orders for one payment_ref give two credit deliveries (docs section 9). Whether Moneypenny credits both is UNVERIFIED.
 - The sweep files a paid payment only when it has a credit order, oldest first (`functions/_mnp.js`, the sweep query), so a backlog drains in order. Test: "26 missing credit payments are all filed across two sweeps, and 25 older stranded payments are never filed" (asserts 25 rows after the first sweep, 26 after the second, and no `pay_S` row).
 - Known limit: a payment whose queueCredit keeps failing (its insert throws) is tried again on each sweep, oldest first, and holds a place in the 25-row limit.
+- D1 acceptance of the partial unique index (migration 0016) is untested here: check it on a D1 copy before migrating.
 - The 2-minute wait before migration 0016 is not a bound. The base credit-order.js Razorpay call has no time limit (line 52), so an old-code request can still be in flight after 2 minutes. Docs section 4.
 - This change adds no alert for dead rows. Whether the Moneypenny Worker that calls the run route notifies anyone is UNVERIFIED.
 - Whether any Moneypenny caller still sends `moneypenny_credits` to `/api/pay/order` is UNVERIFIED.
@@ -52,7 +53,7 @@ Corrections to text in this PR (the 0.3.2 entry above is restored to its origina
 Not changed: the webhook, the credit-verify answer, the refund and dispute rule (`functions/_mnp.js` `deliverCredit`), the 503 `credit_push_dead` status and alert (the body gains `dead_rows`, item 8).
 
 Tests: `test/credit-order-claim-dead-rows.test.js` (33 tests). CI runs `bun test test/` on push and pull request.
-Checked on commit 85f6642 (the last code commit): push run 50627155524 and pull request run 50627160986 succeeded. Manual run 50627193555 (base_proof and mutation) gave: test 169 pass, 0 fail, 11 files, 828 expect() calls; base proof 8 pass, 23 fail (matches the expected split); mutations A 2 failing, B 4, C 2, D 1 (all detected). The run IDs for the final head are in the pull request description.
+Checked on commit 297691582 (the last code commit): push run 50633864915 and pull request run 50633868174 succeeded. Manual run 50633887483 (base_proof and mutation) gave: test 171 pass, 0 fail, 11 files, 865 expect() calls; base proof 8 pass, 25 fail (matches the expected split; the two titles added in 0.3.3 fail on the base commit); mutations A 2 failing, B 5, C 2, D 1 (all detected). The run IDs for the final head are in the pull request description.
 
 Not deployed. Pre-deploy steps: `docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md`, section 7.
 
