@@ -1,0 +1,8 @@
+a repeat after the first call returns the same order, marked repeat, and makes no second Razorpay order
+the answer for a valid new order keeps its shape: ok, txn_id, keyId, orderId, amount_minor, currency
+a Razorpay failure removes the claim: the payer gets an error, no row is left, and a retry makes one order
+after a successful call, no claim_ row remains and the recorded id starts with order_
+a claim with a different amount is refused with 409 at once, while it is still being set up
+a repeat with a different amount under the same payment_ref is still refused with 409 (also for a recorded order)
+the index covers credit orders only: game orders may reuse a payment_ref, as before
+order.js still opens an ordinary game order (nothing else changed)

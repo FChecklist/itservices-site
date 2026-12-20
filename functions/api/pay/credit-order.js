@@ -103,8 +103,7 @@ export async function onRequestPost({ request, env }) {
         .bind(placeholder, site.host, "sales", "moneypenny_credits", plan, ref, null, payer, null, cur, amount, "claiming", Date.now(), txn, gameId || null).run();
       claimed = true;
     } catch (e) {
-      // the unique-index refusal means "another call holds this payment_ref" (the regex also matches any UNIQUE failure, such as a primary-key clash; the claim id is random,
-      // so that is not expected, and D1's exact error text is UNVERIFIED). Any other database error is not hidden: it is rethrown, so the Worker answers 500 before any Razorpay call.
+      // the unique-index refusal means "another call holds this payment_ref" (a primary-key clash also matches this regex; D1's text is UNVERIFIED). Any other database error is rethrown: the Worker answers 500 before any Razorpay call.
       if (!/UNIQUE constraint failed/i.test(String(e?.message ?? e))) throw e;
     }
     if (claimed) { claim = placeholder; break; } // we own the claim: go on to Razorpay
