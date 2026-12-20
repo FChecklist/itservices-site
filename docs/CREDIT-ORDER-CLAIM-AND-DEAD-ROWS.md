@@ -2,24 +2,36 @@
 
 Project IT_SERVICES | Version 0.3.3 | Change ID CHG-ITS-20261220-W3W4 | 20 Dec 2026 | **NOT DEPLOYED**
 
-Covers registry items W3 (order race, audit F-045 / M10) and W4 (dead-row signal, audit F-046).
+Covers registry items W3 (order race, audit F-045 / M10) and W4 (dead-row signal, audit F-046). Audit PAY3-B1 (FAIL on head 9e8d0e6) findings M1 and M2 are addressed here.
 
 ## 1. What changes in 0.3.3, in plain words
 
-- **One Razorpay order per credit payment.** `/api/pay/credit-order` now first claims the payment_ref in the database, then asks Razorpay, then records the order id. Two calls at the same moment give one Razorpay order, and both callers receive it.
+- **Concurrent calls share one order, while the first call is running.** `/api/pay/credit-order` claims the payment_ref in the database before it asks Razorpay. A second call that arrives during the first call waits for it and gets the same order. The wait is about 5 seconds. **If the first call is slower than about 5 seconds, the second call gets HTTP 409 "still being set up"** (it does not get an order, and it opens none). This is a stated limit, not a bug to fix silently.
 - **A database rule backs this up.** Migration `0016_credit_order_claim_unique.sql` adds a unique index on (site, site_payment_ref) for credit orders only.
-- **A failed Razorpay call leaves nothing behind.** The claim is removed, so the payer can try again.
-- **Dead credit rows are listed for the owner.** `/api/pay/credit-outbox-run` answers with `dead_rows` (at most 20). The new read-only route `GET /api/pay/credit-outbox-status` gives counts by status and the same list.
+- **A stuck claim does not block the payer for ever.** A claim older than 2 minutes (its call died) is taken over by the next repeat call, which then opens a new order.
+- **Razorpay calls give up after 8 seconds** (owner may set `CREDIT_ORDER_TIMEOUT_MS`). A timeout is treated like a refusal: the claim is removed and the payer gets a 502.
+- **Dead credit rows are listed for the owner.** `/api/pay/credit-outbox-run` answers with `dead_rows` (at most 20). The read-only route `GET /api/pay/credit-outbox-status` gives counts by status and the same list.
+
+### LIMIT: a second Razorpay order is still possible
+
+This version does **not** make a second Razorpay order impossible. A second order can be opened in these cases:
+
+- Razorpay created the order but the reply was lost or timed out. The claim is removed (or, after 2 minutes, taken over) and the payer's retry opens a new order. The first order is stray: its id never reached the payer's checkout, so it should stay unpaid. This code cannot prove that from inside the service. Razorpay behaviour is unverified until live.
+- The database failed after Razorpay created the order. The row stays a claim, and after 2 minutes a repeat takes it over and opens a new order. The first order must be checked at Razorpay by the owner (section 3).
+
+These cases are covered by tests that name them (`test/credit-order-claim-dead-rows.test.js`, "the database fails after Razorpay opened the order" and the timeout test).
 
 ### Behaviour changes (complete list)
 
-1. `/api/pay/credit-order`: a new order is claimed before Razorpay is called. A repeat call that arrives while the first call is still opening its order waits up to about 5 seconds, then gets the same order (`repeat: true`). If the first call is still not finished after that, the reply is HTTP 409 `this payment is still being set up, try again in a moment`. This 409 is new.
-2. `/api/pay/credit-order`: if Razorpay refuses, the claim row is deleted before the 502 is returned. Before 0.3.3 nothing was written in that case, so the outcome is the same for the payer.
-3. `/api/pay/credit-order`: if the order was opened at Razorpay but the database could not record its id, the reply is HTTP 502 with a message to ask the owner to check. This 502 is new.
-4. Migration 0016: a unique index on credit orders (site, site_payment_ref). A second credit row for the same payment_ref is refused by the database.
-5. `/api/pay/credit-outbox-run`: the answer gains `dead_rows`, a list of up to 20 dead rows with the fields `rzp_payment_id`, `mp_order_id`, `last_error`, `attempts`, `created_ms`, `amount_minor`, `currency`. No payer e-mail is read or returned. Status codes and the other fields are unchanged.
-6. New route `GET /api/pay/credit-outbox-status`. Header `x-reconcile-key` as for the run route. A wrong or missing key gets HTTP 404, the same answer the run route gives. It changes no row and sends nothing.
-7. Unchanged: game orders (`/api/pay/order`, the direct game route) are not touched. Their payment_ref may still repeat, as before.
+1. `/api/pay/credit-order`: a new order is claimed before Razorpay is called. A repeat call that arrives while the first call is still running waits up to about 5 seconds, then gets the same order (`repeat: true`). If the claim is still not finished after that, the reply is HTTP 409 `this payment is still being set up, try again in a moment`. This 409 is new.
+2. `/api/pay/credit-order`: a claim older than 2 minutes is taken over by a repeat call. The take-over is one conditional database update, so only one call takes a given stale claim.
+3. `/api/pay/credit-order`: a Razorpay call that does not answer within 8 seconds fails (HTTP 502). The claim is removed. Before 0.3.3 a hung call never ended.
+4. `/api/pay/credit-order`: if Razorpay refuses or times out, the claim row is deleted before the 502 is returned.
+5. `/api/pay/credit-order`: if the order was opened at Razorpay but the database could not record its id, the reply is HTTP 502 with a message to ask the owner to check. This 502 is new.
+6. Migration 0016: a unique index on credit orders (site, site_payment_ref). A second credit row for the same payment_ref is refused by the database.
+7. `/api/pay/credit-outbox-run`: the answer gains `dead_rows`, a list of up to 20 dead rows with the fields `rzp_payment_id`, `mp_order_id`, `last_error`, `attempts`, `created_ms`, `amount_minor`, `currency`. No payer e-mail is read or returned. Status codes and the other fields are unchanged.
+8. New route `GET /api/pay/credit-outbox-status`. Header `x-reconcile-key` as for the run route. A wrong or missing key gets HTTP 404, the same answer the run route gives. It changes no row and sends nothing.
+9. Unchanged: game orders (`/api/pay/order`, the direct game route) are not touched. Their payment_ref may still repeat, as before.
 
 ### Not a push alert
 
@@ -44,7 +56,7 @@ HAVING COUNT(*) > 1;
 
 ## 3. Read-only stuck-claim finder
 
-A claim that never got its Razorpay order id is left behind only if the Worker stopped between the two steps. It needs a person to look at it.
+A claim that never got its Razorpay order id is left behind if the Worker stopped between the two steps, or if the database failed after Razorpay opened the order. A claim older than 2 minutes is taken over automatically by the next repeat call, which opens a new Razorpay order. The owner must check the first order before or after that happens.
 
 ```sql
 -- BEGIN stuck-claims
@@ -55,22 +67,25 @@ ORDER BY created_ms;
 -- END stuck-claims
 ```
 
-A stuck claim means a payer may be told "still being set up" for that payment_ref. Look up the payment_ref in Razorpay and in Moneypenny before deleting the row. Do not delete it without checking.
+For each row: look up the payment_ref in Moneypenny and in the Razorpay dashboard (orders created for that receipt). If Razorpay shows an order that is not recorded here, it is stray. Record the decision in the registry. Do not delete rows by hand without checking the Razorpay side first.
 
 ## 4. Owner pre-deploy checklist (none of this has been done)
 
 1. Run the duplicate finder (section 2). It must return no rows.
 2. Run the stuck-claim finder (section 3). It must return no rows, or each row has been checked.
 3. Apply migration `0016_credit_order_claim_unique.sql` to the live database. If it fails with a UNIQUE error, go back to step 1.
-4. Deploy the 0.3.3 code (Cloudflare Pages). Do not deploy the code before the migration: the new claim insert relies on the index for its race protection.
+4. Deploy the 0.3.3 code (Cloudflare Pages). Do not deploy the code before the migration: the claim relies on the index for its concurrency protection.
 5. Verify: `GET /api/pay/credit-outbox-status` with the reconcile key returns `{ok: true, counts, dead_total, dead_rows}`. The same request without the key returns 404.
-6. Verify: call `/api/pay/credit-order` twice with the same payment_ref from Moneypenny's test key. Both answers carry the same `orderId`, and the second is marked `repeat: true`.
+6. Verify the repeat rule only with a payment_ref that is a test value and never a real customer's. Each live `credit-order` call that succeeds creates a real, unpaid Razorpay order. Two calls with the same payment_ref should return the same `orderId`, the second marked `repeat: true`.
 7. Record the deploy in the registry (VERSIONS.csv, version-history.csv, releases.csv) and in the database `app_versions` table, after the owner has approved the pull request.
 
 ## 5. Residual limits (what this does not prove or fix)
 
 - Not tested against live Razorpay or live Moneypenny. The tests use stand-ins (`test/credit-order-claim-dead-rows.test.js`).
-- If the database fails after Razorpay has created the order (step 3 above), the payer gets a 502 and the claim row stays. Section 3 finds it. The Razorpay order exists but is unpaid and unrecorded until a person checks.
-- If Razorpay creates an order but the reply is lost (timeout), the claim is removed and the payer's retry opens a second Razorpay order. The first one should stay unpaid, because its order id never reached the payer's checkout. This is a stray unpaid order, not a double charge. (Unverified until live: whether Razorpay can still take a payment on it.)
+- A second Razorpay order is possible after an ambiguous Razorpay error (lost or timed-out reply) and after a stale claim is taken over. See section 1, LIMIT.
+- A stray order's status at Razorpay (whether it can still be paid) is unverified until live.
 - Credit rows that reached 'dead' before this version still need a person to decide (requeue or leave). No new automatic action was added.
 - No console screen shows the dead count. The status route is the only signal.
+- Payments captured on an order whose id never reached `pay_order` are filed but not credited, with no alert (audit m6, unverified).
+- **Retention, once switched on, would delete stuck claims.** `functions/_retention.js` deletes unpaid orders (`status<>'paid'`) older than 30 days, and a stuck claim is one of them. The job is NOT switched on (it is a dry run unless `RETENTION_LIVE` is set and apply=1). Before switching it on, decide what happens to a stuck claim that still has a Razorpay order. This is a stated limit for the owner.
+- **Product value:** `/api/pay/order` now refuses `product = moneypenny_credits` (HTTP 400, no Razorpay call). Without this, a credit row written there would sit outside the unique index and could be duplicated. Tested in `test/credit-order-claim-dead-rows.test.js`.

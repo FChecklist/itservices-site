@@ -18,12 +18,13 @@ import { MNP_HOST } from "../functions/_lib.js";
 import { onRequestPost as orderRoute } from "../functions/api/pay/credit-order.js";
 import { onRequestPost as runRoute } from "../functions/api/pay/credit-outbox-run.js";
 import { handleRazorpayWebhook } from "../functions/_central.js";
+import { onRequestPost as gameOrderRoute } from "../functions/api/pay/order.js";
 
 const SECRET = "test_secret_value", WH = "whsec_test", MNP_SECRET = "mnp-purchase-secret", RK = "recon-key";
 const sign = (o, p) => createHmac("sha256", SECRET).update(`${o}|${p}`).digest("hex");
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 const sha = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))), (x) => x.toString(16).padStart(2, "0")).join("");
-let d, env, orders, rzp, seq, mnp, failOrders, orderDelayMs, realFetch = globalThis.fetch;
+let d, env, orders, rzp, seq, mnp, failOrders, orderDelayMs, hangOrders, realFetch = globalThis.fetch;
 const row = (sql, ...a) => d.raw.query(sql).get(...a);
 const rows = (sql, ...a) => d.raw.query(sql).all(...a);
 const body = (o = {}) => ({ site: MNP_HOST, payment_ref: "ord_AAA", mp_order_ref: "gp:G1:1", credits: 3400, amount_minor: 239900, currency: "INR", payer_email: "org@example.com", game_id: "G1", ...o });
@@ -39,9 +40,10 @@ const statusCall = async (key) => (await import("../functions/api/pay/credit-out
 const ALLOWED_DEAD_FIELDS = ["amount_minor", "attempts", "created_ms", "currency", "last_error", "mp_order_id", "rzp_payment_id"];
 
 beforeEach(async () => {
-  d = makeD1(); orders = []; rzp = new Map(); seq = 0; failOrders = false; orderDelayMs = 0; mnp = { calls: [], status: 200, down: false };
+  d = makeD1(); orders = []; rzp = new Map(); seq = 0; failOrders = false; orderDelayMs = 0; hangOrders = false; mnp = { calls: [], status: 200, down: false };
   env = { DB: d.db, RAZORPAY_KEY_ID: "rzp_test_abc", RAZORPAY_KEY_SECRET: SECRET, RAZORPAY_WEBHOOK_SECRET: WH, RECONCILE_KEY: RK, MNP_BASE_URL: "https://moneypenny.example", MNP_KEY_ID: "mk_purchase", MNP_KEY_SECRET: MNP_SECRET };
   d.raw.query("UPDATE site SET key_hash=?, active=1 WHERE host=?").run(await sha("mk"), MNP_HOST);
+  d.raw.query("UPDATE site SET key_hash=? WHERE host=?").run(await sha("bk"), "corporate-bingo.pages.dev");
   globalThis.fetch = async (url, init = {}) => {
     url = String(url);
     if (url.startsWith("https://moneypenny.example")) {
@@ -51,6 +53,8 @@ beforeEach(async () => {
     }
     if (url.endsWith("/v1/orders") && init.method === "POST") {
       if (orderDelayMs) await new Promise((r) => setTimeout(r, orderDelayMs)); // lets two calls overlap, as they do on the live site
+      // a hung Razorpay call: it only ends when the caller's timeout signal fires, as a real hung request would
+      if (hangOrders) return new Promise((_, rej) => init.signal?.addEventListener("abort", () => rej(new Error("request aborted by timeout"))));
       if (failOrders) return json({ error: { description: "razorpay is down" } }, 500);
       const b = JSON.parse(init.body); const o = { id: "order_G" + ++seq, ...b }; orders.push(o); return json(o);
     }
@@ -103,17 +107,100 @@ describe("W3: one Razorpay order per credit payment_ref", () => {
     expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE rzp_order_id LIKE 'claim\\_%' ESCAPE '\\'").n).toBe(0);
     expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE rzp_order_id NOT LIKE 'order\\_%' ESCAPE '\\'").n).toBe(0);
   });
-  test("a claim left behind by a call that died: the repeat waits, then answers 409, and never opens a second order", async () => {
-    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms) VALUES('claim_stuck',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'claiming',?)").run(MNP_HOST, Date.now());
+  test("a FRESH claim (under 2 minutes old) is waited for, answers 409, and is not taken over", async () => {
+    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms) VALUES('claim_fresh',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'claiming',?)").run(MNP_HOST, Date.now());
     const r = await order();
     expect(r.status).toBe(409);
     expect(orders.length).toBe(0);
+    expect(row("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_AAA'").rzp_order_id).toBe("claim_fresh");
   }, 30000);
-  test("a repeat with a different amount under the same payment_ref is still refused with 409 (also while claimed)", async () => {
+  test("a STALE claim (older than 2 minutes, its call died) is taken over: one new order, and the row takes its order id", async () => {
+    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms) VALUES('claim_stale',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'claiming',?)").run(MNP_HOST, Date.now() - 180_000);
+    const r = await order();
+    expect(r.status).toBe(200);
+    const j = await r.json();
+    expect(j).toMatchObject({ ok: true, orderId: "order_G1" });
+    expect(j.repeat).toBeUndefined();
+    expect(orders.length).toBe(1);
+    expect(rows("SELECT rzp_order_id, status FROM pay_order WHERE site_payment_ref='ord_AAA'")).toEqual([{ rzp_order_id: "order_G1", status: "created" }]);
+  });
+  test("two calls find the same stale claim: only one takes it over, so one Razorpay order, and both get it", async () => {
+    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms) VALUES('claim_stale2',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'claiming',?)").run(MNP_HOST, Date.now() - 180_000);
+    orderDelayMs = 30;
+    const [a, b] = await Promise.all([order(), order()]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    expect((await a.json()).orderId).toBe((await b.json()).orderId);
+    expect(orders.length).toBe(1);
+  });
+  test("a claim with a different amount is refused with 409 at once, while it is still being set up", async () => {
+    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms) VALUES('claim_other',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'claiming',?)").run(MNP_HOST, Date.now());
+    const t0 = Date.now();
+    expect((await order(body({ credits: 5100, amount_minor: 349900 }))).status).toBe(409);
+    expect(Date.now() - t0).toBeLessThan(1000); // no waiting: the mismatch is seen first
+    expect((await order(body({ payer_email: "other@example.com" }))).status).toBe(409);
+    expect(orders.length).toBe(0);
+  });
+  test("a repeat with a different amount under the same payment_ref is still refused with 409 (also for a recorded order)", async () => {
     await order();
     expect((await order(body({ credits: 5100, amount_minor: 349900 }))).status).toBe(409);
     expect((await order(body({ payer_email: "other@example.com" }))).status).toBe(409);
     expect(orders.length).toBe(1);
+  });
+  test("a Razorpay call that never answers gives up after the timeout: 502, the claim is removed, and a retry works", async () => {
+    env.CREDIT_ORDER_TIMEOUT_MS = "50";
+    hangOrders = true;
+    const t0 = Date.now();
+    const r = await order();
+    expect(r.status).toBe(502);
+    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(rows("SELECT * FROM pay_order WHERE site_payment_ref='ord_AAA'").length).toBe(0);
+    hangOrders = false;
+    expect((await order()).status).toBe(200);
+    expect(orders.length).toBe(1);
+  });
+  test("the database fails after Razorpay opened the order: 502, the row stays a claim, and after 2 minutes a repeat takes it over (the stated limit: a second order)", async () => {
+    const real = env.DB;
+    let failStep3 = true;
+    env.DB = { batch: real.batch, prepare: (s) => { if (failStep3 && s.startsWith("UPDATE pay_order SET rzp_order_id=?, status='created'")) return { bind: () => ({ run: async () => { throw new Error("database unavailable"); } }) }; return real.prepare(s); } };
+    const r = await order();
+    expect(r.status).toBe(502);
+    expect(orders.length).toBe(1);
+    expect(row("SELECT status FROM pay_order WHERE site_payment_ref='ord_AAA'").status).toBe("claiming");
+    failStep3 = false;
+    d.raw.query("UPDATE pay_order SET created_ms=? WHERE site_payment_ref='ord_AAA'").run(Date.now() - 180_000);
+    const again = await order();
+    expect(again.status).toBe(200);
+    expect(orders.length).toBe(2); // LIMIT: the first order is stray and unpaid; this code cannot prove that
+    expect(row("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_AAA'").rzp_order_id).toBe((await again.json()).orderId);
+  });
+  test("a first call slower than about 5 seconds gives the second call a 409 (stated limit), and still only one Razorpay order", async () => {
+    orderDelayMs = 5600; // longer than the repeat call's wait of about 5 seconds
+    const [a, b] = await Promise.all([order(), order()]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(409);
+    expect(await b.json()).toMatchObject({ error: "this payment is still being set up, try again in a moment" });
+    expect(orders.length).toBe(1);
+  }, 60000);
+  test("the claim-ownership check: if a refused claim were treated as owned, two Razorpay orders result and one is never recorded (this test fails then)", async () => {
+    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms,txn_id,game_id) VALUES('order_WIN2',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'created',?,'MNP-ord_AAA','G1')").run(MNP_HOST, Date.now());
+    let hide = true;
+    const real = env.DB;
+    env.DB = { batch: real.batch, prepare: (s) => { if (hide && s.startsWith("SELECT * FROM pay_order WHERE site=? AND site_payment_ref=?")) { hide = false; return { bind: () => ({ first: async () => null }) }; } return real.prepare(s); } };
+    await order();
+    expect(orders.length).toBe(0); // a second Razorpay order here would be the bug: one order created and never recorded
+    expect(rows("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_AAA'").map((r) => r.rzp_order_id)).toEqual(["order_WIN2"]);
+  });
+  test("the unique index refuses a racing claim: the call reads the winner's recorded order and opens no order of its own", async () => {
+    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms,txn_id,game_id) VALUES('order_WIN',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'created',?,'MNP-ord_AAA','G1')").run(MNP_HOST, Date.now());
+    // the winner is hidden from the first look only, as if it was written just after that look (the race)
+    let hide = true;
+    const real = env.DB;
+    env.DB = { batch: real.batch, prepare: (s) => { if (hide && s.startsWith("SELECT * FROM pay_order WHERE site=? AND site_payment_ref=?")) { hide = false; return { bind: () => ({ first: async () => null }) }; } return real.prepare(s); } };
+    const res = await order();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ orderId: "order_WIN", repeat: true });
+    expect(orders.length).toBe(0);
   });
 });
 
@@ -231,5 +318,19 @@ describe("W4: the read-only status route", () => {
     const j = await (await statusCall(RK)).json();
     expect(j.counts.pending).toBe(1);
     expect(mnp.calls.length).toBe(0);
+  });
+});
+
+describe("the game order route cannot write a credit row (audit PAY3-A1 item 3)", () => {
+  test("order.js refuses product moneypenny_credits before any Razorpay call, and writes no row", async () => {
+    const res = await gameOrderRoute({ request: new Request("https://x/api/pay/order", { method: "POST", headers: { "x-site-key": "bk" }, body: JSON.stringify({ site: "corporate-bingo.pages.dev", product: "moneypenny_credits", plan: "credits_3400", amount_minor: 239900, currency: "INR", payment_ref: "ord_G9" }) }), env });
+    expect(res.status).toBe(400);
+    expect(orders.length).toBe(0);
+    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE site_payment_ref='ord_G9'").n).toBe(0);
+  });
+  test("order.js still opens an ordinary game order (nothing else changed)", async () => {
+    const res = await gameOrderRoute({ request: new Request("https://x/api/pay/order", { method: "POST", headers: { "x-site-key": "bk" }, body: JSON.stringify({ site: "corporate-bingo.pages.dev", product: "corporate_bingo", plan: "bingo_pack_100", amount_minor: 239900, currency: "INR", payment_ref: "pay_1" }) }), env });
+    expect(res.status).toBe(200);
+    expect(orders.length).toBe(1);
   });
 });
