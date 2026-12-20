@@ -152,8 +152,8 @@ describe("W3: one Razorpay order per credit payment_ref", () => {
   test("a Razorpay call that never answers gives up after the timeout: 502, the claim is removed, and a retry works", async () => {
     env.CREDIT_ORDER_TIMEOUT_MS = "50";
     hangOrders = true;
-    // The test's own bound: if the timeout were removed, the hung call would never end, and bun's per-test timeout does not
-    // stop it. So the test races the call against a 3-second timer and FAILS at once (not hangs) when the timer loses.
+    // The test's own bound: the hung call never answers on its own, so the test races the call against a 3-second timer.
+    // If the timeout were removed, the race ends after 3 seconds with a failing expect; the test does not wait for the call.
     const t0 = Date.now();
     const r = await Promise.race([order(), new Promise((res) => setTimeout(() => res("NO ANSWER within 3 seconds"), 3000))]);
     expect(typeof r).not.toBe("string");
@@ -242,9 +242,9 @@ describe("W3: the unique index (migration 0016) and the duplicate finder", () =>
   });
 });
 
-describe("W4: dead credit rows are listed for the owner, without any payer e-mail", () => {
+describe("W4: dead credit rows are listed for the owner, without the payer e-mail column", () => {
   beforeEach(async () => { await order(); });
-  test("the run answer lists the dead row with only the allowed fields, and never the payer e-mail", async () => {
+  test("the run answer lists the dead row with only the allowed fields, and the two test e-mails are not in the answer", async () => {
     mnp.status = 409;
     await hook(captured());
     const res = await run();
@@ -274,7 +274,7 @@ describe("W4: dead credit rows are listed for the owner, without any payer e-mai
   test("the list holds at most 20 rows, while dead_total stays exact", async () => {
     const ins = d.raw.query("INSERT INTO credit_outbox(rzp_payment_id,rzp_order_id,mp_order_id,payer_email,amount_minor,currency,status,attempts,next_ms,created_ms,last_error) VALUES(?,?,?,?,?,?,'dead',10,0,?,'payer_mismatch')");
     for (let i = 0; i < 25; i++) ins.run(`pay_X${String(i).padStart(2, "0")}`, `order_X${i}`, `ord_X${i}`, "x@example.com", 100, "INR", 1000 + i);
-    // beforeEach filed one order, which is still pending, so the dead count is exactly the 25 rows added here
+    // beforeEach only opens one order (a pay_order row, no payment and no credit_outbox row), so the dead count is exactly the 25 rows added here
     const j = await (await statusCall(RK)).json();
     expect(j.dead_total).toBe(25);
     expect(j.dead_rows.length).toBe(20);

@@ -32,7 +32,11 @@ function listOf(v, def) {
 }
 const packsOf = (env, cur) => (cur === "USD" ? listOf(env.CREDIT_PACKS_USD, DEFAULT_PACKS_USD) : listOf(env.CREDIT_PACKS, DEFAULT_PACKS));
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,24}$/;
-// A claim older than this may be taken over, but ONLY by a repeat call that arrives after it is this old. Nothing else clears a claim (no sweep, no cron).
+// A claim older than this may be taken over, but ONLY by a repeat call that arrives after it is this old.
+// A claim is removed in two cases only: (1) the call that made it deletes its own claim after a failed Razorpay call (the DELETE below);
+// (2) retention deletes unpaid orders older than 30 days, but only when retention runs with apply=1 and RETENTION_LIVE="1"
+// (functions/_retention.js:8, functions/api/pay/retention.js:8). Nothing in this repository schedules retention.
+// A takeover (below) replaces the old placeholder; it does not delete it.
 // WHY 2 minutes, and what is NOT guaranteed: the Razorpay call is limited to 8 seconds, but the database calls in this path have no time limit.
 // So a first call can still be running after 2 minutes; a takeover then runs alongside it. See docs section 3.
 const CLAIM_STALE_MS = 120_000;
@@ -123,9 +127,9 @@ export async function onRequestPost({ request, env }) {
     clearTimeout(timer);
     // Razorpay refused, did not answer in time, or sent no order id. Our claim is deleted so the payer can retry. The DELETE matches only our own
     // claim. LIMIT: if Razorpay created the order and only the reply was lost, the retry opens a second order (see docs section 3).
-    // If the DELETE itself fails, the claim stays. Nothing clears it except a repeat call after 2 minutes (docs section 3); the failure is logged.
+    // If the DELETE itself fails, the claim stays. A repeat call after 2 minutes can take it over, or retention can remove it (docs section 3); the failure is logged.
     await env.DB.prepare("DELETE FROM pay_order WHERE rzp_order_id=? AND status='claiming'").bind(claim).run()
-      .catch(() => console.error("credit-order: the claim could not be deleted; it stays until a repeat call after 2 minutes takes it over"));
+      .catch(() => console.error("credit-order: the claim could not be deleted; a repeat call after 2 minutes can take it over"));
     return json({ error: String(e.message ?? e).slice(0, 200) }, 502);
   }
   clearTimeout(timer);
@@ -143,8 +147,8 @@ export async function onRequestPost({ request, env }) {
   }
   if (recorded === 0) {
     // The Razorpay order exists, but this call could not record it (the database failed, or a later call took the claim over). No order id is returned to the payer.
-    // The row stays a placeholder until a repeat call after 2 minutes takes it over, which opens a NEW order (docs section 3). The owner must check the first order at Razorpay.
-    return json({ error: "a Razorpay order was created but could not be recorded, so no order id is returned. Check the claim rows (docs section 6); a repeat after 2 minutes opens a new order." }, 502);
+    // The row stays a placeholder. A repeat call after 2 minutes may take it over, which opens a NEW order (docs section 3). The owner must check the first order at Razorpay.
+    return json({ error: "a Razorpay order was created but could not be recorded, so no order id is returned. Check the claim rows (docs section 6); a repeat after 2 minutes may open a new order." }, 502);
   }
   return json({ ok: true, txn_id: txn, keyId: env.RAZORPAY_KEY_ID, orderId: order.id, amount_minor: amount, currency: cur });
 }

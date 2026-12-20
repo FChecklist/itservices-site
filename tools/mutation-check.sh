@@ -7,11 +7,12 @@
 #   and counts the mutation as DETECTED when at least one test fails and the run prints a summary line.
 #   Covered guards: A claim-ownership check, B stale-claim takeover, C Razorpay timer, D reply-without-order-id check.
 #   Not covered by any mutation: the order.js refusal, the product filter, the step-3 compare, the status-route key check, the dead-row e-mail exclusion.
-#   The script refuses to run on a dirty tree, because it restores the file with git checkout after each run.
+#   The script refuses to run on a dirty tree (tracked or untracked files), because it restores the file with git checkout after each run.
 # Usage (repository root, clean checkout): bash tools/mutation-check.sh
 set -u
-if ! git diff --quiet || ! git diff --cached --quiet; then
-  echo "refusing to run: the working tree has uncommitted changes (commit or stash them first)"; exit 1
+# git status --porcelain lists tracked changes AND untracked files
+if [ -n "$(git status --porcelain)" ]; then
+  echo "refusing to run: the working tree has uncommitted or untracked changes (commit or stash them first)"; exit 1
 fi
 F=functions/api/pay/credit-order.js
 T=test/credit-order-claim-dead-rows.test.js

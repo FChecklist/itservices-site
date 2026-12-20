@@ -3,8 +3,8 @@
  * Version: 0.3.3
  * Change ID: CHG-ITS-20261220-W3W4
  * Date: 2026-12-20
- * Purpose (W4, audit F-046): the owner's read-only signal for dead credit rows. It returns the counts by status and the dead rows (at most 20,
- *   never a payer e-mail). It changes no row and sends no e-mail or message. This change adds no alert: someone must call this route to see the dead rows.
+ * Purpose (W4, audit F-046): the owner's read-only signal for dead credit rows. It returns the counts by status and the dead rows (at most 20;
+ *   the payer e-mail column is not selected, _mnp.js deadRowsOf). It changes no row and sends no e-mail or message. This change adds no alert: someone must call this route to see the dead rows.
  */
 import { json, same } from "../../_lib.js";
 import { creditOutboxStatus } from "../../_mnp.js";

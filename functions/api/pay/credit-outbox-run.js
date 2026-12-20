@@ -13,15 +13,16 @@ import { runCreditOutbox } from "../../_mnp.js";
 // Nothing in this repository calls this route (no cron or trigger in wrangler.toml).
 // That Worker must hold the SAME RECONCILE_KEY value as this site (a secret, set by the owner; the value is never written in code).
 // An older 30-minute scheduler, if one exists, may also call it (UNVERIFIED: no scheduler is set up in this repository).
-// A second call retries every pending row that is due (next_ms <= now; _mnp.js runCreditOutbox). Moneypenny's handling of a repeat is not verified here.
+// Each call sends at most 25 due pending rows (next_ms <= now) and files at most 25 missing payments (_mnp.js runCreditOutbox). Rows beyond those 25 wait for a later call.
+// Moneypenny's handling of a repeat is not verified here.
 // Tells Moneypenny about captured credit payments it has not been told about yet (a webhook that never came, or Moneypenny was down).
 // This route sends no e-mail. Its push to Moneypenny (_mnp.js deliverCredit) carries the payer e-mail stored on the order.
 //   ?requeue=1  gives every dead row a fresh start (after a person fixed the key, the clock or Moneypenny).
 // ALERT: when any row is dead, the answer is HTTP 503 with alert "credit_push_dead". This route sends no e-mail itself, and nothing in this
-// repository e-mails or messages anyone for a dead row. The 0.3.2 CHANGELOG entry says the Moneypenny cron writes the answer to a log; that is not
-// verified in this repository. The answer stays 503 until the rows are sent or dealt with.
-// The answer's dead_rows (at most 20: rzp_payment_id, mp_order_id, last_error, attempts, created_ms, amount_minor, currency; never a payer e-mail)
-// is the list to read.
+// repository e-mails or messages anyone for a dead row. Whether the caller logs or notifies anyone is UNVERIFIED here.
+// The answer is 503 for as long as any row is dead.
+// The answer's dead_rows (at most 20: rzp_payment_id, mp_order_id, last_error, attempts, created_ms, amount_minor, currency; the SELECT does
+// not name the payer e-mail column, _mnp.js deadRowsOf) is the list to read.
 // The read-only status route GET /api/pay/credit-outbox-status (same key check) gives the counts and the same list without running a sweep.
 export async function onRequestPost({ request, env }) {
   if (!env.RECONCILE_KEY || !same(request.headers.get("x-reconcile-key") ?? "", env.RECONCILE_KEY)) return new Response("Not found", { status: 404 });
