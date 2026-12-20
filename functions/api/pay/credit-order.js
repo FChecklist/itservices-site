@@ -37,7 +37,7 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,24}$/;
 // (2) retention deletes unpaid orders older than 30 days, but only when retention runs with apply=1 and RETENTION_LIVE="1"
 // (functions/_retention.js:8, functions/api/pay/retention.js:8). Nothing in this repository schedules retention.
 // A takeover (below) replaces the old placeholder; it does not delete it.
-// WHY 2 minutes, and what is NOT guaranteed: the Razorpay call is limited to 8 seconds, but the database calls in this path have no time limit.
+// WHY 2 minutes, and what is NOT guaranteed: the Razorpay call is limited to 8 seconds by default (CREDIT_ORDER_TIMEOUT_MS overrides it, line 69), but the database calls in this path have no time limit.
 // So a first call can still be running after 2 minutes; a takeover then runs alongside it. See docs section 3.
 const CLAIM_STALE_MS = 120_000;
 // How long the Razorpay call may take (headers and reply body). WHY: without a limit a hung call never ends, so its own catch never deletes its claim; a repeat after 2 minutes takes that claim over (see the CLAIM_STALE_MS comment above).
@@ -103,7 +103,8 @@ export async function onRequestPost({ request, env }) {
         .bind(placeholder, site.host, "sales", "moneypenny_credits", plan, ref, null, payer, null, cur, amount, "claiming", Date.now(), txn, gameId || null).run();
       claimed = true;
     } catch (e) {
-      // only the unique-index refusal means "another call holds this payment_ref". Any other database error is not hidden: it is rethrown (the Worker answers 500).
+      // the unique-index refusal means "another call holds this payment_ref" (the regex also matches any UNIQUE failure, such as a primary-key clash; the claim id is random,
+      // so that is not expected, and D1's exact error text is UNVERIFIED). Any other database error is not hidden: it is rethrown, so the Worker answers 500 before any Razorpay call.
       if (!/UNIQUE constraint failed/i.test(String(e?.message ?? e))) throw e;
     }
     if (claimed) { claim = placeholder; break; } // we own the claim: go on to Razorpay

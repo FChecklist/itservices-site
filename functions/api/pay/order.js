@@ -4,7 +4,7 @@
  * Change ID: CHG-ITS-20261220-W3W4
  * Date: 2026-12-20
  * Purpose (audit PAY3-A1 item 3): this game route must not write a moneypenny_credits row, because the credit index (migration 0016) covers only
- *   rows written by /api/pay/credit-order. The product is refused here.
+ *   credit rows (product moneypenny_credits), whichever route wrote them. The product is refused here.
  */
 import { json, readJson, authSite, rzpFetch, razorpayReady, txnIdOf } from "../../_lib.js";
 // POST /api/pay/order   header x-site-key: <the website's key>

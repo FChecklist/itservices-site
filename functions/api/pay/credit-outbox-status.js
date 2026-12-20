@@ -10,7 +10,8 @@ import { json, same } from "../../_lib.js";
 import { creditOutboxStatus } from "../../_mnp.js";
 // GET /api/pay/credit-outbox-status   header x-reconcile-key: <RECONCILE_KEY>
 // Guarded exactly like POST /api/pay/credit-outbox-run: the same key check (same(), functions/_lib.js:10), and the same 404 for a wrong or missing key
-// (the 404 hides that the route exists). Answer: { counts: {pending, sent, dead}, dead_total, dead_rows: [...] }.
+// (the 404 hides that the route exists). Answer: { counts: {pending, sent, dead}, dead_total, dead_rows: [...], unfiled_total }.
+// unfiled_total: paid credit payments with no credit_outbox row yet (the sweep's own selection). A value above 0 for long means a backlog. It cannot tell a payment that the sweep has not reached from one whose filing keeps throwing (errors are only in the run answer).
 export async function onRequestGet({ request, env }) {
   // WHY the same check as the run route: a wrong or missing key must learn nothing, not even the counts.
   if (!env.RECONCILE_KEY || !same(request.headers.get("x-reconcile-key") ?? "", env.RECONCILE_KEY)) return new Response("Not found", { status: 404 });

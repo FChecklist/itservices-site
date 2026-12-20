@@ -449,3 +449,37 @@ describe("W4: the sweep files missing credit payments oldest first; stranded pay
     expect(all.some((id) => id.startsWith("pay_S"))).toBe(false);
   });
 });
+
+describe("W4: the sweep's credit-order definition, and payments whose filing throws", () => {
+  // one payment row, reused by the tests below
+  const payIns = () => d.raw.query("INSERT INTO payment(rzp_payment_id,rzp_order_id,site,status,amount_minor,currency,created_ms,updated_ms) VALUES(?,?,?,?,?,?,?,?)");
+  test("a game order on the Moneypenny host (with a payer e-mail) and a credit order with an empty e-mail are never filed by the sweep", async () => {
+    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,currency,amount_minor,status,created_ms,payer_email) VALUES('order_GAMEM',?,'sales','corporate_bingo','p','ord_GM','INR',239900,'created',1,'org@example.com')").run(MNP_HOST);
+    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,currency,amount_minor,status,created_ms,payer_email) VALUES('order_EMPTY',?,'sales','moneypenny_credits','credits_3400','ord_EM','INR',239900,'created',1,'')").run(MNP_HOST);
+    payIns().run("pay_GAMEM", "order_GAMEM", MNP_HOST, "paid", 239900, "INR", 1, 1);
+    payIns().run("pay_EMPTY", "order_EMPTY", MNP_HOST, "paid", 239900, "INR", 2, 2);
+    const res = await (await run()).json();
+    expect(res.queued).toBe(0);
+    expect(rows("SELECT rzp_payment_id FROM credit_outbox").length).toBe(0);
+    expect(mnp.calls.length).toBe(0);
+  });
+  test("25 payments whose filing throws do not stop a newer credit payment from being filed, and the run answer counts the 25 errors", async () => {
+    for (let i = 0; i < 25; i++) {
+      const { orderId } = await (await order(body({ payment_ref: `ord_B${i}` }))).json();
+      payIns().run(`pay_BAD${String(i).padStart(2, "0")}`, orderId, MNP_HOST, "paid", 239900, "INR", 1 + i, 1 + i);
+    }
+    const { orderId: goodOrder } = await (await order(body({ payment_ref: "ord_GOOD" }))).json();
+    payIns().run("pay_GOOD", goodOrder, MNP_HOST, "paid", 239900, "INR", 5000, 5000);
+    // the outbox insert throws for the 25 BAD payments only (a stand-in for a database failure on those rows)
+    const real = env.DB;
+    env.DB = { batch: real.batch, prepare: (s) => {
+      if (!s.startsWith("INSERT OR IGNORE INTO credit_outbox")) return real.prepare(s);
+      return { bind: (...a) => ({ run: async () => { if (String(a[0]).startsWith("pay_BAD")) throw new Error("simulated database failure"); return real.prepare(s).bind(...a).run(); } }) };
+    } };
+    const res = await (await run()).json();
+    expect(res.errors).toBe(25);
+    expect(res.queued).toBe(1);
+    const filed = rows("SELECT rzp_payment_id FROM credit_outbox").map((r) => r.rzp_payment_id);
+    expect(filed).toEqual(["pay_GOOD"]);
+  });
+});

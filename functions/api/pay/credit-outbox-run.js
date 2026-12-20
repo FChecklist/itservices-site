@@ -13,7 +13,9 @@ import { runCreditOutbox } from "../../_mnp.js";
 // Nothing in this repository calls this route (no cron or trigger in wrangler.toml).
 // That Worker must hold the SAME RECONCILE_KEY value as this site (a secret, set by the owner; the value is never written in code).
 // An older 30-minute scheduler, if one exists, may also call it (UNVERIFIED: no scheduler is set up in this repository).
-// Each call sends at most 25 due pending rows (next_ms <= now) and files at most 25 missing payments (_mnp.js runCreditOutbox). Rows beyond those 25 wait for a later call.
+// Each call files at most 25 missing payments and sends at most 25 due pending rows (next_ms <= now). Each filed row is sent at once, so one call can make up to
+// 50 Moneypenny requests (_mnp.js runCreditOutbox). A payment whose filing throws is skipped for the rest of that run; a call makes at most 50 filing attempts.
+// The answer's errors field counts the filing attempts that threw in that run (each one is logged with its payment id). Rows beyond the limits wait for a later call.
 // Moneypenny's handling of a repeat is not verified here.
 // Tells Moneypenny about captured credit payments it has not been told about yet (a webhook that never came, or Moneypenny was down).
 // This route sends no e-mail. Its push to Moneypenny (_mnp.js deliverCredit) carries the payer e-mail stored on the order.
