@@ -13,13 +13,13 @@ import { runCreditOutbox } from "../../_mnp.js";
 // That cron exists only once moneypenny PR #20 is merged and deployed; until then nothing in this repository calls this route.
 // That Worker must hold the SAME RECONCILE_KEY value as this site (a secret, set by the owner; the value is never written in code).
 // An older 30-minute scheduler, if one exists, may also call it (UNVERIFIED: no scheduler is set up in this repository).
-// Calling it twice is harmless: a payment that Moneypenny has accepted is not sent again (Moneypenny ignores repeats), and a second call finds nothing new to send.
+// Calling it twice: a second call finds nothing new to send from this route's own rows (Moneypenny's handling of a repeat is not verified here).
 // Tells Moneypenny about captured credit payments it has not been told about yet (a webhook that never came, or Moneypenny was down).
 // Counts only in the answer; no e-mail leaves this route.
 //   ?requeue=1  gives every dead row a fresh start (after a person fixed the key, the clock or Moneypenny).
-// ALERT: when any row is dead, the answer is HTTP 503 with alert "credit_push_dead". This route sends no e-mail itself. This repository sends no
-// e-mail or message for a dead row. Whether the Moneypenny Worker that calls this route writes the answer to a log or sends a notice is NOT verified
-// from this repository. The answer stays 503 until the rows are sent or dealt with.
+// ALERT: when any row is dead, the answer is HTTP 503 with alert "credit_push_dead". This route sends no e-mail itself, and nothing in this
+// repository e-mails or messages anyone for a dead row. The 0.3.2 CHANGELOG entry says the Moneypenny cron writes the answer to a log; that is not
+// verified in this repository. The answer stays 503 until the rows are sent or dealt with.
 // The answer's dead_rows (at most 20: rzp_payment_id, mp_order_id, last_error, attempts, created_ms, amount_minor, currency; never a payer e-mail)
 // is the list to read.
 // The read-only status route GET /api/pay/credit-outbox-status (same key check) gives the counts and the same list without running a sweep.

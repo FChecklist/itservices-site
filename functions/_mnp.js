@@ -5,8 +5,8 @@
  * Date: 2026-12-20
  * Purpose (W4, audit F-046): a dead credit row (Moneypenny refused it, retries ran out, or it was refunded or disputed) is now listed
  *   for the owner: the run answer carries up to 20 dead rows, and GET /api/pay/credit-outbox-status returns the counts and the same list.
- *   No e-mail or message is sent by this file. The dead-row list omits the payer e-mail. The push path (runCreditOutbox / deliverCredit)
- *   still reads payer_email from credit_outbox and sends it to Moneypenny in the signed request: that is the purpose of the push, not a leak.
+ *   This file sends no e-mail and no owner alert. Its push to Moneypenny (deliverCredit, via signedPost) carries the payer e-mail
+ *   from credit_outbox.payer_email in the signed request. The dead-row list (deadRowsOf) does not select that column.
  */
 // The push to Moneypenny (backup path for a closed browser tab): a captured payment for a Moneypenny credit order is told to Moneypenny,
 // signed with the PURCHASE key that only this service holds, once per Razorpay payment id. Moneypenny credits the lot and pays the game in one step.

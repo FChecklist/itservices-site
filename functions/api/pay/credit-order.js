@@ -7,7 +7,7 @@
  *   The order row is CLAIMED in the database before Razorpay is asked. The unique index from migration 0016 makes the second claim fail,
  *   so the second call waits for the first call's row instead of opening its own order.
  *   LIMIT (stated plainly): after an AMBIGUOUS Razorpay error (timeout, lost reply) or a stale claim taken over after 2 minutes, a
- *   later call CAN open a second Razorpay order. The first order is then stray and unpaid, but this code cannot prove it is unpaid.
+ *   later call CAN open a second Razorpay order. The first order is then stray: no order id reached the payer. Whether Razorpay would accept a payment on it is not verified.
  *   Version 0.3.3 fix for the stranded payer (audit M1): a claim older than 2 minutes is taken over, and Razorpay calls time out after 8 seconds.
  */
 import { json, readJson, authSite, rzpFetch, razorpayReady, txnIdOf, MNP_HOST } from "../../_lib.js";
@@ -17,7 +17,9 @@ import { json, readJson, authSite, rzpFetch, razorpayReady, txnIdOf, MNP_HOST } 
 // and refuses with 400 any order whose credits is not in the list, or whose amount_minor does not match that pack in that currency (INR or USD; anything else is refused). Then it files the order
 // and returns what the payment window needs. Body:
 //   { site, payment_ref (Moneypenny's own order id), mp_order_ref?, credits, amount_minor, currency: "INR"|"USD", payer_email, game_id? }
-// Safe to call twice with the same payment_ref: the same Razorpay order comes back while the first call is running or after it finished.
+// A repeat call with the same payment_ref gets the same order (repeat: true) if the first call has recorded it. If the first call is still
+// running, the repeat waits about 5 seconds and then gets HTTP 409 with no order. A stale-claim takeover (after 2 minutes) or an ambiguous
+// Razorpay error can open a second Razorpay order: see the LIMIT in the header comment.
 // The payer e-mail is fixed HERE and kept on the order; credit-verify and the webhook report this one, never one typed into the card window later.
 // Moneypenny's live inr_packs (credits -> paise). The owner may override with the CREDIT_PACKS variable (JSON), for example {"100":100} for a one rupee test.
 const DEFAULT_PACKS = { "3400": 239900, "5100": 349900, "6700": 469900, "8400": 589900, "10100": 709900, "16900": 1179900, "25300": 1769900, "42100": 2949900 };
@@ -67,12 +69,14 @@ export async function onRequestPost({ request, env }) {
   // STEP 1, the claim. Look for an earlier call for the same payment_ref. If there is none, insert our own row FIRST, with a placeholder
   // order id. The unique index (migration 0016) refuses a second claim, so only one call can own the claim.
   // WHY the placeholder: pay_order's order id is the primary key and must be filled, but Razorpay has not given us an id yet.
-  // The placeholder starts with "claim_", never "order_", so no real Razorpay order id can equal it and verify (which needs "order_...") never matches it.
+  // The placeholder starts with "claim_", and a Razorpay order id starts with "order_", so the two never collide. verify.js rejects any id
+// that does not match ^order_\w+$ before it looks anything up (verify.js line 14), so it never looks up a claim_ id.
   const WAIT_TRIES = 20, WAIT_MS = 250; // a repeat waits about 5 seconds in all; a first call still running after that makes the repeat answer 409
   let claim = null;
   for (let tries = 0; ; tries++) {
     // a repeat of the same Moneypenny order returns the same Razorpay order (this check also covers a claim made by another call)
-    const prior = await env.DB.prepare("SELECT * FROM pay_order WHERE site=? AND site_payment_ref=?").bind(site.host, ref).first();
+    // only credit rows count here: a game row that happens to use the same payment_ref must not block a credit order (the unique index covers credit rows only)
+    const prior = await env.DB.prepare("SELECT * FROM pay_order WHERE site=? AND site_payment_ref=? AND product='moneypenny_credits'").bind(site.host, ref).first();
     if (prior) {
       if (prior.amount_minor !== amount || prior.currency !== cur || prior.plan !== plan || (prior.payer_email ?? "") !== payer) return json({ error: "this payment_ref was used for a different order" }, 409);
       if (!String(prior.rzp_order_id).startsWith("claim_")) return json({ ok: true, txn_id: prior.txn_id, keyId: env.RAZORPAY_KEY_ID, orderId: prior.rzp_order_id, amount_minor: prior.amount_minor, currency: prior.currency, repeat: true });
@@ -102,18 +106,25 @@ export async function onRequestPost({ request, env }) {
   }
   // STEP 2, Razorpay. The notes and the amount are unchanged from before this version. The call gives up after rzpTimeoutMs.
   const notes = { site: site.host, stream: "sales", product: "moneypenny_credits", plan, variation: plan, payment_ref: ref, credits: String(credits), ...(gameId ? { game_id: gameId } : {}), ...(txn ? { txn_id: txn } : {}) };
-  // WHY an AbortController with a timer: the 8-second limit is explicit in this file, and the timer is cleared as soon as Razorpay answers.
-  // (AbortSignal.timeout() also works. An earlier test run with it did not end; that cause was not isolated, so it was not used here.)
+  // An AbortController with a timer makes the 8-second limit explicit in this file. The timer is cleared after rzpFetch returns (headers and body read)
+  // and in the catch block, so it runs on every path.
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), rzpTimeoutMs);
   let order;
-  try { order = await rzpFetch(env, "/orders", { method: "POST", body: JSON.stringify({ amount, currency: cur, receipt: ref.slice(0, 40), notes }), signal: ctl.signal }); }
+  try {
+    order = await rzpFetch(env, "/orders", { method: "POST", body: JSON.stringify({ amount, currency: cur, receipt: ref.slice(0, 40), notes }), signal: ctl.signal });
+    // WHY this check: rzpFetch (functions/_lib.js:18) swallows an error while it reads the reply body. If the 8-second timeout fires during a
+    // body stall, rzpFetch returns {} and does not throw. A reply with no order id is therefore a failure here, not a success.
+    if (!order || typeof order.id !== "string" || !order.id.startsWith("order_")) throw new Error("Razorpay did not return an order id");
+  }
   catch (e) {
     clearTimeout(timer);
-    // Razorpay refused or did not answer in time. The claim is removed so the payer can retry. LIMIT: if Razorpay in fact created the order
-    // and only the reply was lost, the retry opens a second order (the first is stray and unpaid; see the header comment).
-    // The DELETE matches only our own claim, so it never removes a row that a later call took over.
-    await env.DB.prepare("DELETE FROM pay_order WHERE rzp_order_id=? AND status='claiming'").bind(claim).run().catch(() => {});
+    // Razorpay refused, did not answer in time, or sent no order id. The claim is deleted so the payer can retry. LIMIT: if Razorpay in fact created
+    // the order and only the reply was lost, the retry opens a second order (the first is stray; see the header comment).
+    // The DELETE matches only our own claim, so it never removes a row that a later call took over. If the DELETE itself fails, the claim stays
+    // until the 2-minute takeover; that failure is logged.
+    await env.DB.prepare("DELETE FROM pay_order WHERE rzp_order_id=? AND status='claiming'").bind(claim).run()
+      .catch(() => console.error("credit-order: the claim could not be deleted; the 2-minute takeover will clear it"));
     return json({ error: String(e.message ?? e).slice(0, 200) }, 502);
   }
   clearTimeout(timer);

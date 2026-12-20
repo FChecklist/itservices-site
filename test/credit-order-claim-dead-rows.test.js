@@ -24,7 +24,7 @@ const SECRET = "test_secret_value", WH = "whsec_test", MNP_SECRET = "mnp-purchas
 const sign = (o, p) => createHmac("sha256", SECRET).update(`${o}|${p}`).digest("hex");
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 const sha = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))), (x) => x.toString(16).padStart(2, "0")).join("");
-let d, env, orders, rzp, seq, mnp, failOrders, orderDelayMs, hangOrders, realFetch = globalThis.fetch;
+let d, env, orders, rzp, seq, mnp, failOrders, orderDelayMs, hangOrders, bodyStall, realFetch = globalThis.fetch;
 const row = (sql, ...a) => d.raw.query(sql).get(...a);
 const rows = (sql, ...a) => d.raw.query(sql).all(...a);
 const body = (o = {}) => ({ site: MNP_HOST, payment_ref: "ord_AAA", mp_order_ref: "gp:G1:1", credits: 3400, amount_minor: 239900, currency: "INR", payer_email: "org@example.com", game_id: "G1", ...o });
@@ -40,7 +40,7 @@ const statusCall = async (key) => (await import("../functions/api/pay/credit-out
 const ALLOWED_DEAD_FIELDS = ["amount_minor", "attempts", "created_ms", "currency", "last_error", "mp_order_id", "rzp_payment_id"];
 
 beforeEach(async () => {
-  d = makeD1(); orders = []; rzp = new Map(); seq = 0; failOrders = false; orderDelayMs = 0; hangOrders = false; mnp = { calls: [], status: 200, down: false };
+  d = makeD1(); orders = []; rzp = new Map(); seq = 0; failOrders = false; orderDelayMs = 0; hangOrders = false; bodyStall = false; mnp = { calls: [], status: 200, down: false };
   env = { DB: d.db, RAZORPAY_KEY_ID: "rzp_test_abc", RAZORPAY_KEY_SECRET: SECRET, RAZORPAY_WEBHOOK_SECRET: WH, RECONCILE_KEY: RK, MNP_BASE_URL: "https://moneypenny.example", MNP_KEY_ID: "mk_purchase", MNP_KEY_SECRET: MNP_SECRET };
   d.raw.query("UPDATE site SET key_hash=?, active=1 WHERE host=?").run(await sha("mk"), MNP_HOST);
   d.raw.query("UPDATE site SET key_hash=? WHERE host=?").run(await sha("bk"), "corporate-bingo.pages.dev");
@@ -55,6 +55,8 @@ beforeEach(async () => {
       if (orderDelayMs) await new Promise((r) => setTimeout(r, orderDelayMs)); // lets two calls overlap, as they do on the live site
       // a hung Razorpay call: it only ends when the caller's timeout signal fires, as a real hung request would
       if (hangOrders) return new Promise((_, rej) => init.signal?.addEventListener("abort", () => rej(new Error("request aborted by timeout"))));
+      // a body stall: the headers arrive (HTTP 200) but the body never finishes. Only the caller's abort ends it, as a real fetch body does.
+      if (bodyStall) return new Response(new ReadableStream({ start(c) { init.signal?.addEventListener("abort", () => c.error(new Error("body aborted by timeout"))); } }), { status: 200, headers: { "content-type": "application/json" } });
       if (failOrders) return json({ error: { description: "razorpay is down" } }, 500);
       const b = JSON.parse(init.body); const o = { id: "order_G" + ++seq, ...b }; orders.push(o); return json(o);
     }
@@ -334,6 +336,43 @@ describe("the game order route cannot write a credit row (audit PAY3-A1 item 3)"
   test("order.js still opens an ordinary game order (nothing else changed)", async () => {
     const res = await gameOrderRoute({ request: new Request("https://x/api/pay/order", { method: "POST", headers: { "x-site-key": "bk" }, body: JSON.stringify({ site: "corporate-bingo.pages.dev", product: "corporate_bingo", plan: "bingo_pack_100", amount_minor: 239900, currency: "INR", payment_ref: "pay_1" }) }), env });
     expect(res.status).toBe(200);
+    expect(orders.length).toBe(1);
+  });
+});
+
+describe("audit PAY3-B3: a stalled reply body, a failed claim DELETE, and a game row with the same payment_ref", () => {
+  test("the 8-second limit covers the reply BODY: a body that stalls gives 502, the claim is deleted, and a retry works (fails without the order-id check)", async () => {
+    env.CREDIT_ORDER_TIMEOUT_MS = "50";
+    bodyStall = true;
+    // bound of this test itself: if the body stall were not ended by the timeout, the call would never return. Race it against 3 s and FAIL at once.
+    const r = await Promise.race([order(), new Promise((res) => setTimeout(() => res("NO ANSWER within 3 seconds"), 3000))]);
+    expect(typeof r).not.toBe("string");
+    expect(r.status).toBe(502);
+    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE site_payment_ref='ord_AAA'").n).toBe(0);
+    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE status='claiming'").n).toBe(0);
+    bodyStall = false;
+    const again = await order();
+    expect(again.status).toBe(200);
+    expect(orders.length).toBe(1);
+  });
+  test("a failed claim DELETE still answers 502; the claim stays and the 2-minute takeover is the backstop", async () => {
+    const real = env.DB;
+    env.DB = { batch: real.batch, prepare: (s) => { if (s.startsWith("DELETE FROM pay_order")) return { bind: () => ({ run: async () => { throw new Error("database unavailable"); } }) }; return real.prepare(s); } };
+    failOrders = true;
+    const r = await order();
+    expect(r.status).toBe(502);
+    expect(row("SELECT status FROM pay_order WHERE site_payment_ref='ord_AAA'").status).toBe("claiming");
+    env.DB = real;
+    failOrders = false;
+    d.raw.query("UPDATE pay_order SET created_ms=? WHERE site_payment_ref='ord_AAA'").run(Date.now() - 180_000);
+    expect((await order()).status).toBe(200);
+    expect(orders.length).toBe(1);
+  });
+  test("a game row (another product) with the same payment_ref does not block a credit order", async () => {
+    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,currency,amount_minor,status,created_ms) VALUES('order_GAME',?,'sales','corporate_bingo','p','ord_AAA','INR',1,'created',1)").run(MNP_HOST);
+    const r = await order();
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ orderId: "order_G1" });
     expect(orders.length).toBe(1);
   });
 });

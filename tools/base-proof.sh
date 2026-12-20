@@ -3,11 +3,13 @@
 # Version: 0.3.3
 # Change ID: CHG-ITS-20261220-W3W4
 # Date: 2026-12-20
-# Purpose: the base proof. Runs each test of one test file ALONE (bun test -t "<title>") and counts how many pass and fail.
+# Purpose: the base proof. Runs each test of one test file ALONE (bun test -t "<title>") and counts passes and fails.
 #   Why one at a time: on a commit without the 0.3.3 timeout, one test never ends, and that stops a whole-file run.
-# Usage (from the repository root that holds the code under test): bash tools/base-proof.sh <path to test file>
+#   The script EXITS 1 unless the counts equal the expected counts given on the command line, so a green job means the expected split was seen.
+# Usage (from the checkout that holds the code under test):
+#   bash tools/base-proof.sh <test file> <expected pass> <expected fail>
 set -u
-F="$1"
+F="$1"; EXP_PASS="$2"; EXP_FAIL="$3"
 titles=$(grep -oE '^\s*test\("([^"\\]|\\.)*"' "$F" | sed -E 's/^\s*test\("//; s/"$//')
 pass=0; fail=0
 while IFS= read -r t; do
@@ -20,4 +22,8 @@ while IFS= read -r t; do
   if [ "$p" = "1" ] && [ "$f" = "0" ]; then r=PASS; pass=$((pass+1)); else r=FAIL; fail=$((fail+1)); fi
   echo "$r  $t"
 done <<< "$titles"
-echo "BASE-PROOF TOTAL: $((pass+fail)) tests, $pass pass, $fail fail"
+echo "BASE-PROOF TOTAL: $((pass+fail)) tests, $pass pass, $fail fail (expected $EXP_PASS pass, $EXP_FAIL fail)"
+if [ "$pass" = "$EXP_PASS" ] && [ "$fail" = "$EXP_FAIL" ]; then
+  echo "BASE-PROOF: MATCHES THE EXPECTED SPLIT"; exit 0
+fi
+echo "BASE-PROOF: DOES NOT MATCH THE EXPECTED SPLIT"; exit 1

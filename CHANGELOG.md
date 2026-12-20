@@ -2,33 +2,47 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
-## 0.3.3 - 20 Dec 2026 (CHG-ITS-20261220-W3W4: credit order race and dead-row signal; NOT deployed)
-In plain words: two calls with the same credit payment_ref that run at the same time share one Razorpay order. **This does NOT make a second Razorpay order impossible.** A second order can still be opened after an ambiguous Razorpay error (a timeout or lost reply, where Razorpay may have created the order) and after a stale claim is taken over. The first order is then stray and unpaid, but this code cannot prove it. Owner-visible dead credit rows are now listed by the run route and a read-only status route. **This repository sends no push alert:** nothing in it e-mails or messages anyone when a row goes dead. Read the list yourself. Whether the Moneypenny Worker that calls the run route notifies anyone is not verified here.
+## 0.3.3 - 20 Dec 2026 (CHG-ITS-20261220-W3W4: credit order concurrency, timeouts, dead-row list; NOT deployed, NOT merged)
 
-Limits, stated plainly:
-- A first call slower than about 5 seconds makes a concurrent second call answer HTTP 409 "still being set up". The second call gets no order and opens none.
-- Razorpay calls give up after 8 seconds (env `CREDIT_ORDER_TIMEOUT_MS` overrides). If Razorpay created the order and the reply was lost, the retry can open a second order.
-- A claim older than 2 minutes is taken over by the next repeat call, which opens a NEW order. The 2 minutes is not a guarantee that the first call has ended: the database calls in this path have no time limit, so a live first call can still be running. Or the database failed after Razorpay opened the order. In either case the first order must be checked at Razorpay by the owner.
-- Retention, once switched on, would delete stuck claims: `functions/_retention.js` deletes unpaid orders older than 30 days that have no payment row, and a stuck claim has none. It is not switched on.
+What changed (file:line in this repository):
+- Concurrent calls with the same credit payment_ref share one Razorpay order while the first call runs. The first call claims the payment_ref in the database (`functions/api/pay/credit-order.js:101`). The unique index from migration 0016 refuses a second claim (`:103`). A repeat that finds a claim waits about 5 seconds (`:74-96`), then answers HTTP 409 with no order.
+- A claim older than 2 minutes is taken over by the next repeat call (`:40`, `:85-89`). The takeover opens a new Razorpay order.
+- The Razorpay call times out after 8 seconds (`:43`, `:112`). The limit covers the reply body: `functions/_lib.js:18` swallows a body-read error, so the route rejects a reply without an order id (`credit-order.js:118`). A timeout, a refusal or a reply without an order id deletes the caller's own claim and answers HTTP 502 (`:120-127`).
+- If that DELETE fails, the error is logged and the claim stays until the takeover (`:126-127`).
+- `functions/api/pay/order.js:28` refuses `product = moneypenny_credits` with HTTP 400, before any Razorpay call.
+- The prior-row lookup counts only credit rows (`credit-order.js:79`).
+- The run route answers `dead_rows`: at most 20 rows, with `rzp_payment_id`, `mp_order_id`, `last_error`, `attempts`, `created_ms`, `amount_minor`, `currency`. The SELECT does not read the payer e-mail (`functions/_mnp.js:23`). New route `GET /api/pay/credit-outbox-status` (`functions/api/pay/credit-outbox-status.js`): the reconcile key is required, and a wrong or missing key gets HTTP 404.
+
+Limits (stated):
+- A second Razorpay order is possible after an ambiguous Razorpay error: Razorpay created the order, but the reply was lost or timed out. The claim is deleted, and a retry opens a new order. The first order's id never reached the payer. Whether Razorpay would accept a payment on it is UNVERIFIED.
+- A second Razorpay order is possible after a stale claim is taken over, or after a repeat that follows a failed first call.
+- A first call still running after about 5 seconds makes a concurrent repeat answer HTTP 409.
+- The database calls in the claim path have no time limit. A first call can still be running after 2 minutes.
+- A failed claim DELETE, or a database failure after Razorpay answered, leaves a claim for up to 2 minutes (`credit-order.js:133-139`).
+- Retention, once it runs, would delete stuck claims: `functions/_retention.js:8` deletes unpaid orders older than 30 days that have no payment row. It is not scheduled in this repository (`functions/api/pay/retention.js:3`). It deletes only when `apply=1` and `RETENTION_LIVE` is `"1"` (`retention.js:8`).
+- This repository sends no push alert. Whether the Moneypenny Worker that calls the run route notifies anyone is UNVERIFIED here.
 
 Behaviour changes (complete list):
-- `functions/api/pay/credit-order.js`: the payment_ref is claimed in the database before Razorpay is called. A repeat call waits up to about 5 seconds for a first call still in progress, then gets the same order (`repeat: true`). If it is still in progress after that: HTTP 409 "this payment is still being set up, try again in a moment" (new reply). A claim older than 2 minutes is taken over (one conditional update). A Razorpay refusal or timeout removes the claim, so the payer can retry. If the Razorpay order was opened but the database could not record it: HTTP 502 with a message to ask the owner to check (new reply). Valid and repeat replies keep their shape and codes.
-- `functions/api/pay/order.js`: refuses `product = moneypenny_credits` with HTTP 400 before any Razorpay call (new reply). Such a row would be inside the unique index, where a duplicate insert is silently ignored and its Razorpay order goes unrecorded.
-- `migrations/0016_credit_order_claim_unique.sql` (new): unique index on (site, site_payment_ref) for credit orders only (`product = 'moneypenny_credits'`). Game orders may reuse a payment_ref, so they are not covered. If duplicate credit rows already exist live, this migration fails: run the duplicate finder first (docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md, section 2).
-- `functions/_mnp.js`: the run answer and the new status route carry `dead_rows`: at most 20 dead rows with `rzp_payment_id`, `mp_order_id`, `last_error`, `attempts`, `created_ms`, `amount_minor`, `currency`. The dead-row list never reads the payer e-mail (the push path in the same file still reads `payer_email` to send the credit to Moneypenny).
-- `functions/api/pay/credit-outbox-run.js`: answer gains `dead_rows`. Status codes unchanged.
-- `functions/api/pay/credit-outbox-status.js` (new): `GET`, header `x-reconcile-key`. Wrong or missing key: HTTP 404. Right key: counts by status, `dead_total`, `dead_rows`. Changes no row, sends nothing.
+1. credit-order: HTTP 409 "still being set up" when the first call runs longer than about 5 seconds (new reply).
+2. credit-order: a claim older than 2 minutes is taken over, and the repeat opens a new order (new behaviour).
+3. credit-order: the Razorpay call, reply body included, is limited to 8 seconds. Any failure removes the caller's claim and answers 502 (new limit).
+4. credit-order: HTTP 502 when Razorpay opened the order but the database could not record its id (new reply; the claim stays).
+5. credit-order: before 0.3.3 the prior lookup matched any row with the same site and payment_ref, so a non-credit row was returned as a repeat. Now only credit rows match.
+6. order.js: refuses `product = moneypenny_credits` with HTTP 400 (new reply).
+7. Migration 0016: unique index on credit rows, `(site, site_payment_ref) WHERE product = 'moneypenny_credits'`. Game orders may reuse a payment_ref and are not covered.
+8. credit-outbox-run: the answer gains `dead_rows`. Status codes unchanged.
+9. credit-outbox-status: new route.
 
-Not changed: game orders (`/api/pay/order`) except the product refusal above, the webhook, the credit-verify answer, the refund and dispute rule (a refunded or disputed credit row still goes dead at once), the 503 "credit_push_dead" alert.
+Not changed: the webhook, the credit-verify answer, the refund and dispute rule (`functions/_mnp.js` `deliverCredit`), the 503 `credit_push_dead` answer.
 
-Not deployed. Owner pre-deploy checklist: (1) run the duplicate finder, it must return no rows; (2) run the stuck-claim finder; (3) apply migration 0016; (4) deploy 0.3.3; (5) verify the status route with the key and a repeat order. Full steps in docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md, section 4.
+Tests: `test/credit-order-claim-dead-rows.test.js` (30 tests). The counts for the current head, with run IDs, are in the pull request description. CI runs `bun test test/` on push and pull request (`.github/workflows/ci.yml`).
 
-Tests: `test/credit-order-claim-dead-rows.test.js` (new, 27 tests). GitHub Actions run 50613172379 (push, head da81972): full suite `bun test test/` = 165 pass, 0 fail, 11 files, 809 expect() calls. Manual run 50613324480 (same head): base proof against master a11a5ec, each test run alone = 8 pass, 19 fail of 27; mutation checks: removing the claim-ownership check fails 2 tests, disabling the stale-claim takeover fails 3, removing the Razorpay timer fails 1. A local run on the same code earlier also gave 165 pass, 0 fail, 11 files (808 expect() calls; the CI count is 809).
+Not deployed. Pre-deploy steps for the owner: `docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md`, section 4.
 
 ## 0.3.2 - 18 Dec 2026 (PAY-FIX-1, finding C2: who calls the credit outbox run; comment and docs only, NOT deployed; second audit fix: comment corrected)
 In plain words: a captured payment is credited only when this route is called. The route had no caller in this repository. This version does not change the route. It says who calls it now.
 - Changed: `functions/api/pay/credit-outbox-run.js` header comment. It names Moneypenny's Worker (5-minute cron, `src/scheduled.js` `callItsCreditSweep`) as the caller, and says the Worker must hold the same `RECONCILE_KEY` value (secret name only).
-- Corrected in this version: the comment said a dead row reaches the owner through the scheduler. It does not: the Moneypenny cron only writes a log line, and no owner e-mail or alert exists. The comment and this entry now say so. The cron exists only once Moneypenny PR #20 is deployed.
+- Corrected in this version: the comment said a dead row reaches the owner through the scheduler. It does not: the Moneypenny cron only writes a log line, and no owner e-mail or alert exists (the log-line claim is not verified in this repository). The comment and this entry now say so. The cron exists only once Moneypenny PR #20 is deployed.
 - Not changed: the route's code, its key check, its answers and its 503 "credit_push_dead" alert.
 - Owner action needed: set `RECONCILE_KEY` on the Worker `moneypenny` to the same value as on this site. UNVERIFIED: whether it is set, and whether any older 30-minute scheduler calls this route.
 - Tests: none added (no behaviour change). The existing test suite was run.
