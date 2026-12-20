@@ -91,10 +91,17 @@ export async function onRequestPost({ request, env }) {
       throw e;
     }
   };
+  const releaseClaim = (id) => env.DB.prepare("DELETE FROM credit_order_claim WHERE site=? AND site_payment_ref=? AND claim_id=?").bind(site.host, ref, id).run()
+    .catch(() => console.error("credit-order: the claim could not be released; a repeat after 2 minutes can take it over"));
   let mine = null;
   for (let tries = 0; mine === null; tries++) {
     const id = newClaimId();
-    if (await insertClaim(id)) { mine = id; break; }
+    if (await insertClaim(id)) {
+      // we own the claim now. An order recorded by an earlier owner (its claim was released after its insert) is answered, never duplicated
+      const recordedNow = await findRecorded();
+      if (recordedNow) { await releaseClaim(id); return recordedAnswer(recordedNow); }
+      mine = id; break;
+    }
     // held by another call: answer its recorded order if it has one; take the claim over if it is older than 2 minutes; otherwise wait.
     const recorded = await findRecorded();
     if (recorded) return recordedAnswer(recorded);
@@ -112,8 +119,6 @@ export async function onRequestPost({ request, env }) {
 
   // STEP 3, the Razorpay order. Limited to rzpTimeoutMs (headers and reply body). A failure of any kind, or a reply without an order id,
   // releases our own claim and answers 502 with no order id, so the payer can retry.
-  const releaseClaim = (id) => env.DB.prepare("DELETE FROM credit_order_claim WHERE site=? AND site_payment_ref=? AND claim_id=?").bind(site.host, ref, id).run()
-    .catch(() => console.error("credit-order: the claim could not be released; a repeat after 2 minutes can take it over"));
   const notes = { site: site.host, stream: "sales", product: "moneypenny_credits", plan, variation: plan, payment_ref: ref, credits: String(credits), ...(gameId ? { game_id: gameId } : {}), ...(txn ? { txn_id: txn } : {}) };
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), rzpTimeoutMs);
