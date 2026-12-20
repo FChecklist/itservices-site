@@ -137,7 +137,9 @@ describe("W3: the unique index (migration 0016) and the duplicate finder", () =>
     for (const f of files.filter((x) => !x.startsWith("0016"))) raw.exec(readFileSync(join(dir, f), "utf8"));
     raw.query("INSERT INTO pay_order(rzp_order_id,site,product,plan,site_payment_ref,currency,amount_minor,status,created_ms) VALUES('order_d1',?,'moneypenny_credits','credits_3400','ord_D','INR',239900,'created',1)").run(MNP_HOST);
     raw.query("INSERT INTO pay_order(rzp_order_id,site,product,plan,site_payment_ref,currency,amount_minor,status,created_ms) VALUES('order_d2',?,'moneypenny_credits','credits_3400','ord_D','INR',239900,'created',2)").run(MNP_HOST);
-    expect(() => raw.exec(readFileSync(join(dir, "0016_credit_order_claim_unique.sql"), "utf8"))).toThrow();
+    // run the statement itself (comment lines removed first: bun:sqlite exec() does not report this error when comments precede it)
+    const stmt = readFileSync(join(dir, "0016_credit_order_claim_unique.sql"), "utf8").split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
+    expect(() => raw.query(stmt).run()).toThrow();
     // the read-only duplicate finder in the docs must find exactly that pair
     const doc = readFileSync(join(import.meta.dir, "..", "docs", "CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md"), "utf8");
     const sql = doc.split("-- BEGIN duplicate-finder")[1].split("-- END duplicate-finder")[0];
