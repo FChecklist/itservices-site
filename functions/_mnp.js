@@ -17,9 +17,10 @@ const PATH = "/v1/game_pay/payment_confirmed";
 // the owner sees at most this many dead rows at once (keeps the answer short; the count is always exact)
 const DEAD_LIST_MAX = 20;
 const mnpReady = (env) => !!(env.MNP_BASE_URL && env.MNP_KEY_ID && env.MNP_KEY_SECRET);
-// THE one definition of a credit order. The sweep query, queueCredit and the section 9 finder in the docs all use this text.
-// A credit order is a pay_order row with product 'moneypenny_credits' and a non-empty payer e-mail. Use it with the alias o (pay_order).
-const CREDIT_ORDER_WHERE = "o.product = 'moneypenny_credits' AND o.payer_email IS NOT NULL AND o.payer_email <> ''";
+// THE one filing rule, used by the sweep query, queueCredit, unfiled_total and the section 9 finder in the docs. Use it with the alias o (pay_order).
+// It is the base rule: an order at this Moneypenny host with a payer e-mail, of any product. The e-mail is not trimmed, so a whitespace-only one passes.
+// It is not the same as a credit row (product moneypenny_credits), which the claim, the unique index and the duplicate finder use.
+const CREDIT_ORDER_WHERE = `o.site = '${MNP_HOST}' AND o.payer_email IS NOT NULL AND o.payer_email <> ''`;
 
 /** The dead rows for the owner. Only the columns named here are read. The payer's e-mail column is not selected, so it is not in the answer.
  *  last_error is selected and is not checked. It is set in deliverCredit: 'refunded_or_disputed' (a refund or dispute was found), 'unreachable'
@@ -30,7 +31,7 @@ export async function deadRowsOf(db) {
 }
 
 /** Read-only status for the owner: how many rows are in each state, the dead rows, and how many paid credit payments are not filed yet.
- *  It changes nothing and sends nothing. unfiled_total is the same selection the sweep uses (paid, credit order, no outbox row), so a payment whose
+ *  It changes nothing and sends nothing. unfiled_total is the sweep's selection (paid, the filing rule, no outbox row), so a payment whose
  *  filing keeps throwing is counted here too. Per-run error counts are not stored; they are only in the run answer (field errors). */
 export async function creditOutboxStatus(db) {
   const counts = { pending: 0, sent: 0, dead: 0 };
@@ -51,7 +52,7 @@ export async function queueCredit(env, db, paymentId, now = Date.now()) {
   try {
     const p = await db.prepare("SELECT rzp_payment_id, rzp_order_id, amount_minor, currency, status, site FROM payment WHERE rzp_payment_id=?").bind(paymentId).first();
     if (!p || p.site !== MNP_HOST || p.status !== "paid") return { queued: false };
-    // only a credit order can be filed (CREDIT_ORDER_WHERE). A game order on this host, or a credit order with an empty e-mail, is not filed.
+    // the same filing rule as the sweep (CREDIT_ORDER_WHERE): an order at this host with a payer e-mail. An order with an empty or missing e-mail is not filed.
     const o = await db.prepare(`SELECT o.site_payment_ref, o.payer_email FROM pay_order o WHERE o.rzp_order_id=? AND o.site=? AND ${CREDIT_ORDER_WHERE}`).bind(p.rzp_order_id, MNP_HOST).first();
     if (!o) return { queued: false };
     await db.prepare("INSERT OR IGNORE INTO credit_outbox(rzp_payment_id,rzp_order_id,mp_order_id,payer_email,amount_minor,currency,status,attempts,next_ms,created_ms) VALUES(?,?,?,?,?,?,?,?,?,?)")
@@ -95,10 +96,10 @@ export async function runCreditOutbox(env, db, now = Date.now(), limit = 25, { r
   // A person has fixed the cause (key, clock, Moneypenny): give every dead row a fresh start. A refunded or disputed payment goes dead again at once.
   if (requeue) await db.prepare("UPDATE credit_outbox SET status='pending', attempts=0, next_ms=?, last_error=NULL WHERE status='dead'").bind(now).run();
   // The sweep files a paid payment that the webhook never reached (queueCredit is called only by the webhook handler and by this sweep).
-  // It selects only payments that queueCredit CAN file: the same credit-order definition (CREDIT_ORDER_WHERE). A stranded payment (no credit order,
-  // docs section 9) is never selected, so it cannot use up the limit. Oldest first, so a backlog drains in order.
+  // It selects only payments that queueCredit CAN file: the same filing rule (CREDIT_ORDER_WHERE). A stranded payment (no order at this host with a
+  // payer e-mail, docs section 9) is never selected, so it cannot use up the limit. Oldest first, so a backlog drains in order.
   // A payment whose queueCredit throws is logged, counted in errors, and skipped for the rest of this run; the run then takes the next oldest.
-  // So one payment that keeps failing does not hold back newer ones, unless there are about 2 x limit of them (docs section 3).
+  // So one payment that keeps failing does not hold back newer ones, unless 2 x limit (50) or more failing payments are older than it (docs section 3).
   // The run makes at most 2 x limit filing attempts and files at most limit rows. Each filed row is sent at once, one request each.
   const skip = [];
   let queued = 0, sent = 0, dead = 0, errors = 0, tried = 0;

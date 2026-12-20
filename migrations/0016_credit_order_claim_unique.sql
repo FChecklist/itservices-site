@@ -2,14 +2,15 @@
 -- Purpose (W3, audit F-045 / M10): a unique index so that the database refuses a second CREDIT row for the same site and payment_ref.
 -- Mechanism: migration 0003 already has a NON-unique index on (site, site_payment_ref). Without this file, two rows for one payment_ref are both stored.
 -- With this unique index, the second INSERT throws "UNIQUE constraint failed" and credit-order.js treats that as "another call holds the claim"
--- (the same text also appears for a primary-key clash; credit-order.js:106).
+-- (the same text also appears for a primary-key clash; the regex is credit-order.js:107).
 --
 -- DEPLOY ORDER (safe order, docs section 4): deploy the 0.3.3 code FIRST, wait at least 2 minutes (this reduces the risk; it is not a bound: docs section 4), run the duplicate finder again, then apply this file.
 -- Do not apply this file while code before 0.3.3 is live (the base commit a11a5ec, functions/api/pay/credit-order.js:54, uses INSERT OR IGNORE after Razorpay):
 -- a refused second row is dropped silently, and its order id goes to the payer unrecorded. The live version is unverified in this repository.
 -- D1 acceptance of this partial index is untested here: check it on a D1 copy before migrating. Whether D1 leaves the database unchanged when this statement fails is UNVERIFIED.
--- ROLLBACK (docs sections 4 and 6): before any rollback below 0.3.3, with or without this file, resolve the claiming rows. Code before 0.3.3 answers any row
--- for the payment_ref as repeat: true, including a claim_ placeholder. To roll back anyway, drop the index first: DROP INDEX IF EXISTS pay_order_credit_ref_uq;
+-- ROLLBACK (docs section 4; the same order in the docs, CHANGELOG and PR body): 1. while 0.3.3 is live, resolve every claiming row (docs section 6);
+-- 2. drop the index: DROP INDEX IF EXISTS pay_order_credit_ref_uq; 3. deploy the old code. Do not drop the index first: while it exists, the old code's
+-- INSERT OR IGNORE drops a concurrent second row silently.
 --
 -- !! BEFORE APPLYING !! If duplicate credit rows exist, the CREATE UNIQUE INDEX below FAILS and the migration stops.
 -- Run the read-only duplicate finder first: docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md, section 5. If it returns any row, the owner decides which order stays.

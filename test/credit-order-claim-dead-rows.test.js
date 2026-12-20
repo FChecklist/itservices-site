@@ -3,7 +3,7 @@
  * Version: 0.3.3
  * Change ID: CHG-ITS-20261220-W3W4
  * Date: 2026-12-20
- * Purpose: proves W3 (one Razorpay order per credit payment_ref, claim row first, unique index) and W4 (dead credit rows listed for the owner
+ * Purpose: shows W3 (a repeat call within the limits in docs section 3 gets one Razorpay order; claim row first; unique index) and W4 (dead credit rows listed for the owner
  *   without any payer e-mail; read-only status route guarded by the reconcile key).
  * Real migrations in an in-memory SQLite (test/d1-sqlite.js). Razorpay and Moneypenny are stand-ins: no live call, no real money.
  * The status route is imported inside the tests (not at the top), so on the base commit only the tests that need it fail, not the whole file.
@@ -69,7 +69,7 @@ beforeEach(async () => {
 });
 afterEach(() => { globalThis.fetch = realFetch; });
 
-describe("W3: one Razorpay order per credit payment_ref", () => {
+describe("W3: a repeat within the documented limits gets one Razorpay order", () => {
   test("two calls at the same moment open ONE Razorpay order, and both get that order back", async () => {
     orderDelayMs = 30;
     const [a, b] = await Promise.all([order(), order()]);
@@ -450,13 +450,25 @@ describe("W4: the sweep files missing credit payments oldest first; stranded pay
   });
 });
 
-describe("W4: the sweep's credit-order definition, and payments whose filing throws", () => {
+describe("W4: the sweep's filing rule, and payments whose filing throws", () => {
   // one payment row, reused by the tests below
   const payIns = () => d.raw.query("INSERT INTO payment(rzp_payment_id,rzp_order_id,site,status,amount_minor,currency,created_ms,updated_ms) VALUES(?,?,?,?,?,?,?,?)");
-  test("a game order on the Moneypenny host (with a payer e-mail) and a credit order with an empty e-mail are never filed by the sweep", async () => {
-    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,currency,amount_minor,status,created_ms,payer_email) VALUES('order_GAMEM',?,'sales','corporate_bingo','p','ord_GM','INR',239900,'created',1,'org@example.com')").run(MNP_HOST);
+  test("a captured game order on the Moneypenny host with a payer e-mail is filed by the sweep, as before this change", async () => {
+    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,currency,amount_minor,status,created_ms,payer_email) VALUES('order_GAMES',?,'sales','corporate_bingo','p','ord_GS','INR',239900,'created',1,'org@example.com')").run(MNP_HOST);
+    payIns().run("pay_GAMES", "order_GAMES", MNP_HOST, "paid", 239900, "INR", 1, 1);
+    const res = await (await run()).json();
+    expect(res.queued).toBe(1);
+    expect(rows("SELECT rzp_payment_id FROM credit_outbox").map((r) => r.rzp_payment_id)).toEqual(["pay_GAMES"]);
+    expect(mnp.calls.length).toBe(1);
+  });
+  test("a captured game order on the Moneypenny host with a payer e-mail is filed by the webhook, as before this change", async () => {
+    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,currency,amount_minor,status,created_ms,payer_email) VALUES('order_GAMEW',?,'sales','corporate_bingo','p','ord_GW','INR',239900,'created',1,'org@example.com')").run(MNP_HOST);
+    await hook(captured({ id: "pay_GAMEW", order_id: "order_GAMEW" }), "evtGAMEW");
+    expect(rows("SELECT rzp_payment_id FROM credit_outbox").map((r) => r.rzp_payment_id)).toEqual(["pay_GAMEW"]);
+    expect(mnp.calls.length).toBe(1);
+  });
+  test("a credit order with an empty e-mail is not selected by the sweep and not filed", async () => {
     d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,currency,amount_minor,status,created_ms,payer_email) VALUES('order_EMPTY',?,'sales','moneypenny_credits','credits_3400','ord_EM','INR',239900,'created',1,'')").run(MNP_HOST);
-    payIns().run("pay_GAMEM", "order_GAMEM", MNP_HOST, "paid", 239900, "INR", 1, 1);
     payIns().run("pay_EMPTY", "order_EMPTY", MNP_HOST, "paid", 239900, "INR", 2, 2);
     const res = await (await run()).json();
     expect(res.queued).toBe(0);
