@@ -98,7 +98,8 @@ export async function runCreditOutbox(env, db, now = Date.now(), limit = 25, { r
   // It selects only payments that queueCredit CAN file: the same filing rule (CREDIT_ORDER_WHERE). A stranded payment (no order at this host with a
   // payer e-mail, docs section 9) is never selected, so it cannot use up the limit. Oldest first, so a backlog drains in order.
   // A payment whose queueCredit throws is logged, counted in errors, and skipped for the rest of this run; the run then takes the next oldest.
-  // So one payment that keeps failing does not hold back newer ones, unless 2 x limit (50) or more failing payments are older than it (docs section 3).
+  // So a payment that keeps failing does not hold back newer ones, unless 50 or more failing payments are older than it. With k such payments
+  // (25 <= k <= 49) older than a fileable one, a run files at most 50 - k newer payments (docs section 3).
   // The run makes at most 2 x limit filing attempts and files at most limit rows. Each filed row is sent at once, one request each.
   const skip = [];
   let queued = 0, sent = 0, dead = 0, errors = 0, tried = 0;

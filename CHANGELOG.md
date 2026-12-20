@@ -2,73 +2,53 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
-## 0.3.3 - 20 Dec 2026 (CHG-ITS-20261220-W3W4: credit order claims, timeouts, kill switch, deploy order, dead-row list; NOT deployed, NOT merged)
+## 0.3.3 - 20 Dec 2026 (CHG-ITS-20261220-W3W4: credit order claim table, timeouts, kill switch, dead-row list; NOT deployed, NOT merged)
 
 What changed (file:line in this repository):
-- The Razorpay order row for a credit payment_ref is claimed in the database before Razorpay is called (`functions/api/pay/credit-order.js:107`). With the unique index from migration 0016, a second claim is refused and that call waits for the first (the wait loop starting at `credit-order.js:81`).
-- A repeat call gets the same order if the first call recorded it and the amount, currency, plan and payer match. If the first call is still running after about 5 seconds, the repeat answers HTTP 409 with no order. A repeat that finds a claim older than 2 minutes takes it over and opens a new order (`:42`, `:89-97`). See docs section 2.
-- Kill switch: when the environment variable `CREDIT_ORDER_PAUSED` is `1`, `POST /api/pay/credit-order` answers HTTP 503 `{"error":"paused"}` as its first check, before the body, the database or Razorpay. It creates and deletes no row. The payer sees the credit purchase as unavailable. It exists only in 0.3.3 and has no effect on old code (docs section 4a).
-- The Razorpay call is limited to 8 seconds by default, covering the reply body (`:45`, `:74`, `:123`, `:126`; `functions/_lib.js:18`). `CREDIT_ORDER_TIMEOUT_MS` overrides the limit (`:74`). A failure of any kind (refusal, timeout, reply without an order id) deletes the caller's own claim and answers 502 (`:131-138`).
+- A credit payment_ref is claimed by one plain INSERT into the new table `credit_order_claim` (migration `0016_credit_order_claim.sql`, additive: one table, no index on `pay_order`). Only the primary-key clash on that table means "held by another call"; any other database error is rethrown (`functions/api/pay/credit-order.js:87`, `:90`).
+- `pay_order` gets a row only for a real Razorpay order, in one INSERT that runs only while our claim still holds (`credit-order.js:138`). A takeover during the Razorpay call writes nothing and answers 502 with no order id (`:145`).
+- A repeat returns the recorded order (`repeat: true`), or waits about 5 s for it, then answers 409 `in_progress`. A claim older than 2 minutes is taken over by one conditional UPDATE (`:102-109`). See docs section 2.
+- The Razorpay call is limited to 8 s by default, headers and body (`:119`, `functions/_lib.js:18`). `CREDIT_ORDER_TIMEOUT_MS` overrides it. A failure deletes the own claim and answers 502 (`:115`, `:125`).
+- Kill switch: `CREDIT_ORDER_PAUSED` set to exactly `1` answers `POST /api/pay/credit-order` with 503 `{"error":"paused"}` before the body, the database or Razorpay (`:44`). An ops tool; no deploy or rollback step needs it (docs section 3).
 - `functions/api/pay/order.js:30` refuses `product = moneypenny_credits` with HTTP 400 before any Razorpay call.
-- The prior-row lookup counts only credit rows (`credit-order.js:83`).
-- `/api/pay/credit-outbox-run` answers `dead_rows` (at most 20; the SELECT omits the payer e-mail, `functions/_mnp.js:30`) and `errors`. New `GET /api/pay/credit-outbox-status`: needs the reconcile key, 404 otherwise; answers `unfiled_total` as well.
+- `/api/pay/credit-outbox-run` answers `dead_rows` (at most 20; the SELECT omits the payer e-mail, `functions/_mnp.js:30`) and `errors`. New `GET /api/pay/credit-outbox-status` (reconcile key; 404 otherwise) answers `unfiled_total` (`functions/_mnp.js:38`).
 
 Limits (stated):
-- A stuck claim is not cleared by any timer. Nothing runs on a schedule here (`functions/api/pay/retention.js:3`). A claim is removed automatically in two cases only: its own call deletes it after a failed Razorpay call, or retention deletes it (below). The owner's manual DELETE (docs section 6b) is a third way. Otherwise it stays until a repeat call for the same payment_ref arrives after 2 minutes and takes it over.
-- A claim is left behind when its DELETE fails (`credit-order.js:137`, logged), when the database fails after Razorpay answered (`:150`, logged; 502 at `:156`), or when the Worker stops in between.
-- A second Razorpay order is possible after an ambiguous Razorpay error (order created, reply lost or timed out), after a takeover, and after a repeat that follows a failed first call. In those cases the first order's id never reached the payer. Whether Razorpay accepts a payment on it is UNVERIFIED.
-- Retention can delete an unpaid recorded credit order (`functions/_retention.js:8`); a later repeat then opens a new order. That order's id was returned on its original answer (`functions/api/pay/credit-order.js:158`), so the payer may hold two orders. Whether the first is payable is UNVERIFIED. Retention also deletes stuck claims. It runs only with `apply=1` and `RETENTION_LIVE` set to `"1"` (`functions/api/pay/retention.js:8`); nothing schedules it here.
-- The database calls in the claim path have no time limit (`credit-order.js:83`, `:107`, `:145`).
-- A captured payment with no order that has a payer e-mail at this host is stored as paid and is not credited by this code. The sweep does not select it, and `unfiled_total` does not count it. Docs section 9 has the finder and the options.
-- Two paid duplicate orders for one payment_ref give two deliveries (docs section 9). If the owner does nothing, two deliveries are sent. Whether Moneypenny credits both is UNVERIFIED. No alert is raised for this.
-- The sweep selects only payments that pass the filing rule (an order at this host with a payer e-mail, `CREDIT_ORDER_WHERE`, `functions/_mnp.js:23`) before its LIMIT (`functions/_mnp.js:108`), oldest first. Test: "26 missing credit payments are all filed across two sweeps, and 25 older stranded payments are never filed" (asserts 25 rows after the first sweep, 26 after the second, and no `pay_S` row).
-- Known limit: a payment whose filing throws is logged, counted in `errors` in the run answer, and skipped within that run. A run makes at most 50 filing attempts (`maxTries = 2 * limit`), so 50 or more such payments older than a fileable one still hold it back. With k such payments (25 <= k <= 49) older than a fileable one, a run files at most 50 minus k of the newer payments. A payment whose row was written and whose first delivery then threw is also counted as an error and skipped, so `errors` can be higher than the number of payments not filed. Test: "25 payments whose filing throws do not stop a newer credit payment from being filed, and the run answer counts the 25 errors".
-- `unfiled_total` (the status route) counts paid payments with no outbox row whose order passes the filing rule. It cannot tell a payment whose filing keeps throwing from one the sweep has not reached yet.
-- Rolling back to base code restores the base sweep, which selects up to 25 paid payments with no outbox row, in no defined order (base `functions/_mnp.js:58-60`; no ORDER BY), and has no skip. If the same 25 or more payments that cannot be filed come back on each run, base code would file none of the payments behind them (UNVERIFIED: the row order is not defined).
-- `commission.js` can pick the wrong payment: credit and game orders can share `(site, site_payment_ref)` at the Moneypenny host, and `functions/api/pay/commission.js:21` takes one paid payment by that ref (`ORDER BY captured_ms DESC LIMIT 1`). This PR does not change it; it is not checked here.
-- `order.js` refusal: `functions/api/pay/order.js:30` refuses `moneypenny_credits` for every caller. If Moneypenny still sends that product there, its credit sales get HTTP 400 before any Razorpay call (UNCHECKED; docs section 7 step 5 is a required check). The product stored for other orders is the caller's string, not normalised (`functions/api/pay/order.js:23`).
-- Overlapping runs take no lock, so two runs can both send one pending row. `signedPost` sets no timeout (base code). Whether Moneypenny treats a repeated idempotency key as one credit is UNVERIFIED.
-- A run can make up to 50 Moneypenny requests (at most 25 filed rows, plus up to 25 due sends), and D1 calls for each row. Cloudflare subrequest limits are not analysed (UNVERIFIED).
-- D1 acceptance of the partial unique index (migration 0016) is untested here: check it on a D1 copy before migrating.
-- The 2-minute wait before migration 0016 is not a bound. The base credit-order.js Razorpay call has no time limit (line 52), so an old-code request can still be in flight after 2 minutes. The forward order therefore has a recorded in-flight gate (docs section 4c).
-- This change adds no alert for dead rows. Whether the Moneypenny Worker that calls the run route notifies anyone is UNVERIFIED.
-- Whether any Moneypenny caller still sends `moneypenny_credits` to `/api/pay/order` is UNVERIFIED.
-- Mutation checks cover four guards only (`tools/mutation-check.sh`). Other guards, including the kill switch, have tests but no mutation.
-- `static/version.json` says "Not deployed" and `released: null` until the deploy commit edits it (docs section 4c step 1).
-
-Deploy order and rollback (docs section 4; the same steps in the docs, this entry and migration 0016).
-Forward: (1) deploy 0.3.3 with `CREDIT_ORDER_PAUSED` set to `1`; (2) recorded gate: no pre-0.3.3 credit-order request in flight; (3) duplicate finder and section 5b; (4) recorded gate: no 0.3.3 credit-order request in flight, then the finder again; (5) apply migration 0016, and go back to step 3 on a UNIQUE error; (6) run both finders; (7) set the switch to `0`. Do not apply 0016 while code before 0.3.3 is live: the base commit a11a5ec inserts with `INSERT OR IGNORE` after Razorpay (`git show a11a5ec:functions/api/pay/credit-order.js`, line 54) and returns the order id after that insert (line 56), so a refused second row is dropped and its order id reaches the payer unrecorded. The live version is UNVERIFIED here (this file says 0.3.0 is live). How the new code is rolled out across instances is not checked here (UNVERIFIED).
-Rollback: (1) turn the switch on; (2) recorded gate: no 0.3.3 credit-order request in flight; (3) resolve every claiming row (docs section 6 and 6b); (4) drop the index (`DROP INDEX IF EXISTS pay_order_credit_ref_uq;`); (5) deploy the old code, then the recorded gate after the last 0.3.3 instance is gone, and re-run section 6. Reason: old code is unsafe while the unique index exists (its `INSERT OR IGNORE` at base line 54 drops a concurrent second row silently) and while a claiming row exists (its lookup at base lines 44-47 returns the placeholder as `repeat: true` when the amount, currency, plan and payer match).
+- Base code is not changed by this design. While old code serves requests, two concurrent calls can each record an order, as before (base `functions/api/pay/credit-order.js:44-47`, `:54`). Nothing removes that race in this version.
+- A first call can outlive 2 minutes: the database calls have no time limit (`credit-order.js:76`, `:87`, `:138`). A takeover then runs alongside it (docs section 2).
+- A second Razorpay order is possible after an ambiguous Razorpay error (order created, reply lost), after a takeover, and after a repeat that follows a failed first call. In those cases the first order's id never reached the payer. Whether Razorpay accepts a payment on it is UNVERIFIED.
+- Retention deletes unpaid recorded credit orders older than 30 days (`functions/_retention.js:8`, `:6`). It does not touch the claim table. A deleted order's id was returned on its original answer, so the payer may hold it; a later repeat opens a new order. Retention is off by default (`functions/api/pay/retention.js:8`) and nothing schedules it (`:3`).
+- Two paid duplicate orders for one payment_ref give two deliveries (docs section 9). Whether Moneypenny credits both is UNVERIFIED. No alert is raised.
+- The sweep selects only payments that pass the filing rule before its LIMIT (`functions/_mnp.js:109`), oldest first. A stranded payment is never selected. A payment whose filing throws is skipped within the run, and a run makes at most 50 filing attempts (`:106`). With 25 to 49 such payments older than a fileable one, a run files at most 50 minus that number of newer payments (`:101-102`).
+- `unfiled_total` cannot tell a payment whose filing keeps throwing from one the sweep has not reached yet.
+- The base sweep selects up to 25 paid payments in no defined order (base `functions/_mnp.js:58-60`, no ORDER BY). Whether it would file none of the later payments on each run is UNVERIFIED.
+- `commission.js` can return the other payment for a shared `(site, site_payment_ref)` (`functions/api/pay/commission.js:21`). This PR does not change it; it is not checked here.
+- `order.js:30` refuses `moneypenny_credits` for every caller. Whether Moneypenny still sends it is not checked here; that check is required before the deploy (docs section 4).
+- Overlapping sweeps can both send one pending row. Moneypenny's idempotency handling is UNVERIFIED.
+- A run can make up to 50 Moneypenny requests. Cloudflare subrequest limits are not analysed (UNVERIFIED).
+- `static/version.json` says "Not deployed" and `released: null` until the deploy commit edits it. CI does not cover that edit.
+- Mutation checks cover five guards (`tools/mutation-check.sh`). The kill switch and the status route have tests only.
 
 Behaviour changes:
-1. credit-order: HTTP 409 "still being set up" when the first call runs longer than about 5 seconds (new reply).
-2. credit-order: a claim older than 2 minutes is taken over by a repeat call, which opens a new order (new behaviour).
-3. credit-order: the Razorpay call is limited to 8 seconds by default, reply body included; any failure deletes the caller's claim and answers 502 (new).
-4. credit-order: HTTP 502 with no order id when the database could not record the Razorpay order id (`:150`, the claim stays), and when the step-3 UPDATE changes 0 rows because a takeover replaced the claim (`:153-156`; new reply).
-5. credit-order: before 0.3.3 the prior lookup matched any row with the same site and payment_ref. Now only credit rows match.
-6. order.js: refuses `product = moneypenny_credits` with HTTP 400 (new reply); the check trims and lower-cases the product first.
-7. Migration 0016: unique index on credit rows only.
-8. credit-outbox-run: the answer gains `dead_rows`. Status codes unchanged.
-9. credit-outbox-status: new route.
-10. credit-order: new environment variable `CREDIT_ORDER_TIMEOUT_MS` overrides the 8 s limit (name only; unset = 8 s).
-11. credit-order: a new `pay_order` status `claiming` marks the placeholder row of an unfinished claim.
-12. credit-outbox-run: the sweep files paid payments oldest first and skips a payment whose filing throws for the rest of that run (see Limits).
-13. credit-order: the claim is a plain INSERT (`functions/api/pay/credit-order.js:107`). A database error other than the unique-index refusal is rethrown (`:112`) and answers HTTP 500 before any Razorpay call. The base code ran `INSERT OR IGNORE` after Razorpay.
-14. The rule for which orders qualify is the same as base: an order at the Moneypenny host with a payer e-mail, any product (`CREDIT_ORDER_WHERE`, `functions/_mnp.js:23`; base `functions/_mnp.js:21-22`). The sweep and `queueCredit` (which the webhook calls, `functions/_central.js:95`) use it. Payments that fail the rule no longer stall the sweep: it selects only payments that pass the rule before its LIMIT, and it skips a payment whose filing throws (items 12 and 15). The sweep can still be held back by 50 or more such payments older than a fileable one (see Limits). The webhook does not skip.
-15. credit-outbox-run: the answer gains `errors`, the number of filing attempts that threw in that run. Status codes unchanged.
-16. credit-outbox-status: the answer gains `unfiled_total`.
-17. credit-order: the kill switch (`CREDIT_ORDER_PAUSED`, first check in the handler): HTTP 503 `{"error":"paused"}` while it is `1` (new reply; docs section 4a).
+1. credit-order: a claim is a row in `credit_order_claim`, not a placeholder in `pay_order`. `pay_order` never holds a `claim_` id or a `claiming` status.
+2. credit-order: a held claim answers 409 `in_progress` after about 5 s (new reply).
+3. credit-order: a claim older than 2 minutes is taken over by a repeat, which opens a new order.
+4. credit-order: the Razorpay call is limited to 8 s by default, body included; any failure releases the own claim and answers 502.
+5. credit-order: HTTP 502 with no order id when the takeover happened during the Razorpay call (`:145`).
+6. credit-order: a database error other than the primary-key clash is rethrown (HTTP 500, before any Razorpay call).
+7. credit-order: the kill switch answers 503 `{"error":"paused"}` (new reply; `:44`).
+8. order.js: refuses `product = moneypenny_credits` with HTTP 400 (new reply).
+9. credit-outbox-run: the answer gains `dead_rows` and `errors`. Status codes unchanged.
+10. credit-outbox-status: new route; answers `unfiled_total`.
+11. Migration 0016: one new table, `credit_order_claim`.
 
 Notes on the 0.3.2 entry above (its text is not changed in this PR):
 - The 0.3.2 entry says a captured payment is credited when this route is called. The webhook also files and tries delivery itself (`functions/_central.js:95`).
-- The 0.3.2 entry names Moneypenny's Worker as the caller. Whether that Worker exists and calls this route is UNVERIFIED here (see 0.3.3 Limits).
 
-Unchanged: the rule for which payments the webhook's filing qualifies (item 14), the credit-verify answer, the refund and dispute rule (`functions/_mnp.js` `deliverCredit`), the 503 `credit_push_dead` status and alert (the body gains `dead_rows`, item 8).
+Tests: `test/credit-order-claim-dead-rows.test.js` ({{N_TESTS}} tests). CI runs `bun test test/` on push and pull request.
+Checked on code commit {{C1}}: push run {{R1_PUSH}} and pull request run {{R1_PR}} succeeded. Manual run {{R1_DISPATCH}} (base_proof and mutation): {{R1_SUMMARY}}.
 
-Tests: `test/credit-order-claim-dead-rows.test.js` (39 tests). CI runs `bun test test/` on push and pull request.
-Checked on code commit c0bedbcf60c1870ffcef1206b9db904a438ada12: push run 50656061711 and pull request run 50656068999 succeeded. Manual run 50656094029 (base_proof and mutation): test job success (177 pass, 0 fail, 11 files, 882 expect() calls); mutation job success (A 2 failing, B 5, C 2, D 1; all detected); base-proof job failed only because ci.yml still expected 11 pass and 26 fail and the title list lacked the new test 'unpaused (switch not set to 1) opens the order as before'; its log shows 12 pass and 27 fail.
-
-Not deployed. Pre-deploy steps: `docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md`, section 7.
+Not deployed. Pre-deploy steps: `docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md`, section 4.
 
 ## 0.3.2 - 18 Dec 2026 (PAY-FIX-1, finding C2: who calls the credit outbox run; comment and docs only, NOT deployed; second audit fix: comment corrected)
 In plain words: a captured payment is credited only when this route is called. The route had no caller in this repository. This version does not change the route. It says who calls it now.

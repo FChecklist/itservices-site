@@ -3,11 +3,9 @@
  * Version: 0.3.3
  * Change ID: CHG-ITS-20261220-W3W4
  * Date: 2026-12-20
- * Purpose (W3, audit F-045 / M10): reduce duplicate Razorpay orders for one credit payment_ref.
- *   The row is claimed in the database BEFORE Razorpay is called. With the unique index from migration 0016 in place, a second
- *   claim is refused, and that call waits for the first call's row. Without the index, both claims succeed (the window in docs section 4).
- *   Limits, stated: a second Razorpay order is still possible after an ambiguous Razorpay error, after a stale-claim takeover, and after
- *   a repeat that follows a failed first call. See docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md section 3.
+ * Purpose (W3, 0.3.3): one Razorpay order per credit payment_ref, through a claim table (credit_order_claim, migration 0016).
+ *   A claim is a row in credit_order_claim, never a placeholder row in pay_order. A pay_order row is written only for a real Razorpay order.
+ *   Limits: docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md section 3.
  */
 import { json, readJson, authSite, rzpFetch, razorpayReady, txnIdOf, MNP_HOST } from "../../_lib.js";
 // POST /api/pay/credit-order   header x-site-key: <Moneypenny's key>.   Called ONLY by Moneypenny (the credit ledger). No game, console or browser calls this.
@@ -32,21 +30,16 @@ function listOf(v, def) {
 }
 const packsOf = (env, cur) => (cur === "USD" ? listOf(env.CREDIT_PACKS_USD, DEFAULT_PACKS_USD) : listOf(env.CREDIT_PACKS, DEFAULT_PACKS));
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,24}$/;
-// A claim older than this may be taken over, but ONLY by a repeat call that arrives after it is this old.
-// A claim is removed in two cases only: (1) the call that made it deletes its own claim after a failed Razorpay call (the DELETE below);
-// (2) retention deletes unpaid orders older than 30 days, but only when retention runs with apply=1 and RETENTION_LIVE="1"
-// (functions/_retention.js:8, functions/api/pay/retention.js:8). Nothing in this repository schedules retention.
-// A takeover (below) replaces the old placeholder; it does not delete it.
-// WHY 2 minutes, and what is NOT guaranteed: the Razorpay call is limited to 8 seconds by default (CREDIT_ORDER_TIMEOUT_MS overrides it, line 69), but the database calls in this path have no time limit.
-// So a first call can still be running after 2 minutes; a takeover then runs alongside it. See docs section 3.
+// A claim older than this may be taken over, by one conditional UPDATE. WHY 2 minutes, and what is NOT guaranteed: the database calls in this
+// path have no time limit, so a first call can still run after 2 minutes; see docs section 3.
 const CLAIM_STALE_MS = 120_000;
-// How long the Razorpay call may take (headers and reply body). WHY: without a limit a hung call never ends, so its own catch never deletes its claim; a repeat after 2 minutes takes that claim over (see the CLAIM_STALE_MS comment above).
+// The Razorpay call may take at most this long, headers and reply body. WHY: without a limit a hung call never ends.
 // The owner may override it with CREDIT_ORDER_TIMEOUT_MS (milliseconds); tests use a short value.
 const DEFAULT_RZP_TIMEOUT_MS = 8_000;
-// KILL SWITCH (env CREDIT_ORDER_PAUSED, value "1"; the variable name only is written in code and docs). When set, this route answers
-// 503 before it reads the body, the database or Razorpay: it creates no claim and deletes no row. Its purpose is the runbook in docs section 4:
-// it stops new credit orders while the index is dropped or migration 0016 is applied. It exists only in 0.3.3: old code has no such check.
-// What the payer sees: the credit purchase is unavailable (HTTP 503, body {"error":"paused"}).
+// KILL SWITCH (env CREDIT_ORDER_PAUSED; the value must be exactly "1"). An ops tool only: no deploy or rollback step requires it.
+// While it is "1" this route answers 503 {"error":"paused"} as its first check, before the body, the database or Razorpay, so it creates
+// and deletes no row. It also answers a repeat for a recorded order with 503 while paused. The payer sees the credit purchase as unavailable.
+// It exists only in 0.3.3; old code has no such check.
 export async function onRequestPost({ request, env }) {
   if (env.CREDIT_ORDER_PAUSED === "1") return json({ error: "paused" }, 503);
   const b = await readJson(request);
@@ -73,88 +66,83 @@ export async function onRequestPost({ request, env }) {
   const txn = txnIdOf(site.host, ref);
   const rzpTimeoutMs = Number(env.CREDIT_ORDER_TIMEOUT_MS) > 0 ? Number(env.CREDIT_ORDER_TIMEOUT_MS) : DEFAULT_RZP_TIMEOUT_MS;
 
-  // STEP 1, the claim. Look for an earlier call for the same payment_ref. If there is none, insert our own row FIRST, with a placeholder order id.
-  // WHY the placeholder: pay_order's order id is the primary key, and Razorpay has not given us an id yet. The placeholder starts with "claim_".
-  // A Razorpay order id starts with "order_", so the two never collide. verify.js:14 accepts only ids matching ^order_\w+$, so it never looks up a claim_ id.
-  const WAIT_TRIES = 20, WAIT_MS = 250; // a repeat waits about 5 seconds in all (20 x 250 ms)
-  let claim = null;
-  for (let tries = 0; ; tries++) {
-    // only credit rows count here: a game row that uses the same payment_ref must not block a credit order
-    const prior = await env.DB.prepare("SELECT * FROM pay_order WHERE site=? AND site_payment_ref=? AND product='moneypenny_credits'").bind(site.host, ref).first();
-    if (prior) {
-      if (prior.amount_minor !== amount || prior.currency !== cur || prior.plan !== plan || (prior.payer_email ?? "") !== payer) return json({ error: "this payment_ref was used for a different order" }, 409);
-      if (!String(prior.rzp_order_id).startsWith("claim_")) return json({ ok: true, txn_id: prior.txn_id, keyId: env.RAZORPAY_KEY_ID, orderId: prior.rzp_order_id, amount_minor: prior.amount_minor, currency: prior.currency, repeat: true });
-      // a claim with no order id. If it is older than 2 minutes, the call that made it is presumed dead: take it over. The take-over is one
-      // conditional UPDATE (compare on the old placeholder and its time), so two repeat calls cannot both take the same stale claim.
-      if (Date.now() - Number(prior.created_ms) >= CLAIM_STALE_MS) {
-        const mine = "claim_" + crypto.randomUUID().replace(/-/g, "");
-        const took = await env.DB.prepare("UPDATE pay_order SET rzp_order_id=?, created_ms=?, status='claiming' WHERE rzp_order_id=? AND created_ms=? AND status='claiming'")
-          .bind(mine, Date.now(), prior.rzp_order_id, prior.created_ms).run();
-        if ((took?.meta?.changes ?? 0) > 0) { claim = mine; break; }
-        // another call changed the row first: read it again
-        if (tries >= WAIT_TRIES) return json({ error: "this payment is still being set up, try again in a moment" }, 409);
-        continue;
-      }
-      // the first call has claimed this payment_ref but has no Razorpay order id yet: wait, then look again
-      if (tries >= WAIT_TRIES) return json({ error: "this payment is still being set up, try again in a moment" }, 409);
-      await new Promise((r) => setTimeout(r, WAIT_MS));
-      continue;
-    }
-    // no row yet: claim it. A plain INSERT: the unique index (migration 0016) makes it throw when another call's row already has this payment_ref.
-    const placeholder = "claim_" + crypto.randomUUID().replace(/-/g, "");
-    let claimed = false;
+  // STEP 1, a recorded order wins. If a credit order for this payment_ref is already in pay_order, the same order is returned (or 409 if the
+  // amount, currency, plan or payer differ). The switch check (line 44) runs before this, so while the switch is on a repeat is also answered 503.
+  const recordedAnswer = (prior) => {
+    if (prior.amount_minor !== amount || prior.currency !== cur || prior.plan !== plan || (prior.payer_email ?? "") !== payer) return json({ error: "this payment_ref was used for a different order" }, 409);
+    return json({ ok: true, txn_id: prior.txn_id, keyId: env.RAZORPAY_KEY_ID, orderId: prior.rzp_order_id, amount_minor: prior.amount_minor, currency: prior.currency, repeat: true });
+  };
+  // only credit rows count here: a game row that uses the same payment_ref must not block a credit order
+  const findRecorded = () => env.DB.prepare("SELECT * FROM pay_order WHERE site=? AND site_payment_ref=? AND product='moneypenny_credits'").bind(site.host, ref).first();
+  const earlier = await findRecorded();
+  if (earlier) return recordedAnswer(earlier);
+
+  // STEP 2, the claim. One plain INSERT into credit_order_claim (primary key: site and payment_ref). Success = this call may create the Razorpay
+  // order. A primary-key clash on credit_order_claim is the ONLY error treated as "held by another call". Any other database error is rethrown
+  // (the Worker answers 500 before any Razorpay call).
+  const WAIT_TRIES = 20, WAIT_MS = 250; // about 5 seconds in all (20 x 250 ms)
+  const newClaimId = () => "claim_" + crypto.randomUUID().replace(/-/g, "");
+  const insertClaim = async (id) => {
     try {
-      await env.DB.prepare("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_user,payer_email,payer_phone,currency,amount_minor,status,created_ms,txn_id,game_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-        .bind(placeholder, site.host, "sales", "moneypenny_credits", plan, ref, null, payer, null, cur, amount, "claiming", Date.now(), txn, gameId || null).run();
-      claimed = true;
+      await env.DB.prepare("INSERT INTO credit_order_claim(site,site_payment_ref,claim_id,created_ms) VALUES(?,?,?,?)").bind(site.host, ref, id, Date.now()).run();
+      return true;
     } catch (e) {
-      // the unique-index refusal means "another call holds this payment_ref" (a primary-key clash also matches this regex; D1's text is UNVERIFIED). Any other database error is rethrown: the Worker answers 500 before any Razorpay call.
-      if (!/UNIQUE constraint failed/i.test(String(e?.message ?? e))) throw e;
+      if (/UNIQUE constraint failed.*credit_order_claim/i.test(String(e?.message ?? e))) return false;
+      throw e;
     }
-    if (claimed) { claim = placeholder; break; } // we own the claim: go on to Razorpay
-    // refused by the unique index: another call claimed this payment_ref a moment ago. Go round and read its row.
-    if (tries >= WAIT_TRIES) return json({ error: "this payment is still being set up, try again in a moment" }, 409);
+  };
+  let mine = null;
+  for (let tries = 0; mine === null; tries++) {
+    const id = newClaimId();
+    if (await insertClaim(id)) { mine = id; break; }
+    // held by another call: answer its recorded order if it has one; take the claim over if it is older than 2 minutes; otherwise wait.
+    const recorded = await findRecorded();
+    if (recorded) return recordedAnswer(recorded);
+    const held = await env.DB.prepare("SELECT claim_id, created_ms FROM credit_order_claim WHERE site=? AND site_payment_ref=?").bind(site.host, ref).first();
+    if (held && Date.now() - Number(held.created_ms) >= CLAIM_STALE_MS) {
+      // one conditional UPDATE: only a call that sees the same stale claim can take it (rows changed = 1 means this call owns it now)
+      const takeId = newClaimId();
+      const took = await env.DB.prepare("UPDATE credit_order_claim SET claim_id=?, created_ms=? WHERE site=? AND site_payment_ref=? AND claim_id=? AND created_ms=?")
+        .bind(takeId, Date.now(), site.host, ref, held.claim_id, held.created_ms).run();
+      if ((took?.meta?.changes ?? 0) === 1) { mine = takeId; break; }
+    }
+    if (tries >= WAIT_TRIES) return json({ error: "in_progress" }, 409);
+    await new Promise((r) => setTimeout(r, WAIT_MS));
   }
 
-  // STEP 2, Razorpay. The notes and the amount are unchanged from before this version. The call is limited to rzpTimeoutMs.
+  // STEP 3, the Razorpay order. Limited to rzpTimeoutMs (headers and reply body). A failure of any kind, or a reply without an order id,
+  // releases our own claim and answers 502 with no order id, so the payer can retry.
+  const releaseClaim = (id) => env.DB.prepare("DELETE FROM credit_order_claim WHERE site=? AND site_payment_ref=? AND claim_id=?").bind(site.host, ref, id).run()
+    .catch(() => console.error("credit-order: the claim could not be released; a repeat after 2 minutes can take it over"));
   const notes = { site: site.host, stream: "sales", product: "moneypenny_credits", plan, variation: plan, payment_ref: ref, credits: String(credits), ...(gameId ? { game_id: gameId } : {}), ...(txn ? { txn_id: txn } : {}) };
-  // An AbortController with a timer. The timer is cleared after rzpFetch returns (headers and reply body read) and in the catch block, so it runs on every path.
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), rzpTimeoutMs);
   let order;
   try {
     order = await rzpFetch(env, "/orders", { method: "POST", body: JSON.stringify({ amount, currency: cur, receipt: ref.slice(0, 40), notes }), signal: ctl.signal });
-    // WHY this check: rzpFetch (functions/_lib.js:18) swallows an error while it reads the reply body. If the 8-second limit fires during a body stall,
+    // WHY this check: rzpFetch (functions/_lib.js:18) swallows an error while it reads the reply body. If the limit fires during a body stall,
     // rzpFetch returns {} and does not throw. A reply with no order id is therefore a failure here.
     if (!order || typeof order.id !== "string" || !order.id.startsWith("order_")) throw new Error("Razorpay did not return an order id");
-  }
-  catch (e) {
+  } catch (e) {
     clearTimeout(timer);
-    // Razorpay refused, did not answer in time, or sent no order id. Our claim is deleted so the payer can retry. The DELETE matches only our own
-    // claim. LIMIT: if Razorpay created the order and only the reply was lost, the retry opens a second order (see docs section 3).
-    // If the DELETE itself fails, the claim stays. A repeat call after 2 minutes can take it over, or retention can remove it (docs section 3); the failure is logged.
-    await env.DB.prepare("DELETE FROM pay_order WHERE rzp_order_id=? AND status='claiming'").bind(claim).run()
-      .catch(() => console.error("credit-order: the claim could not be deleted; a repeat call after 2 minutes can take it over"));
+    await releaseClaim(mine);
     return json({ error: String(e.message ?? e).slice(0, 200) }, 502);
   }
   clearTimeout(timer);
 
-  // STEP 3, record the Razorpay order id on our claim row. Until this succeeds the row is a placeholder.
+  // STEP 4, record the real order. ONE statement: the pay_order row is written only while our claim row still holds our claim_id. If a takeover
+  // happened during the Razorpay call, nothing is inserted and this call answers 502 with no order id (the takeover's order is the one recorded).
+  // A pay_order row is written only here, and only for a real Razorpay order.
   let recorded = 0;
   try {
-    const up = await env.DB.prepare("UPDATE pay_order SET rzp_order_id=?, status='created' WHERE rzp_order_id=? AND status='claiming'").bind(order.id, claim).run();
-    recorded = up?.meta?.changes ?? 0;
+    const ins = await env.DB.prepare("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_user,payer_email,payer_phone,currency,amount_minor,status,created_ms,txn_id,game_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM credit_order_claim WHERE site=? AND site_payment_ref=? AND claim_id=?)")
+      .bind(order.id, site.host, "sales", "moneypenny_credits", plan, ref, null, payer, null, cur, amount, "created", Date.now(), txn, gameId || null, site.host, ref, mine).run();
+    recorded = ins?.meta?.changes ?? 0;
+  } catch (e) {
+    console.error("credit-order: could not record the Razorpay order:", String(e?.message ?? e).slice(0, 120));
   }
-  catch (e) {
-    // logged: the answer below is the only other trace of this failure
-    console.error("credit-order: could not record the Razorpay order id on the claim row:", String(e?.message ?? e).slice(0, 120));
-    recorded = 0;
-  }
-  if (recorded === 0) {
-    // The Razorpay order exists, but this call could not record it (the database failed, or a later call took the claim over). No order id is returned to the payer.
-    // The row stays a placeholder. A repeat call after 2 minutes may take it over, which opens a NEW order (docs section 3). The owner must check the first order at Razorpay.
-    return json({ error: "a Razorpay order was created but could not be recorded, so no order id is returned. Check the claim rows (docs section 6); a repeat after 2 minutes may open a new order." }, 502);
-  }
+  await releaseClaim(mine);
+  if (recorded !== 1) return json({ error: "a Razorpay order was created but could not be recorded, so no order id is returned" }, 502);
   return json({ ok: true, txn_id: txn, keyId: env.RAZORPAY_KEY_ID, orderId: order.id, amount_minor: amount, currency: cur });
 }
 export const onRequest = () => new Response("Not found", { status: 404 });

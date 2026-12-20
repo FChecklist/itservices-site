@@ -3,12 +3,12 @@
  * Version: 0.3.3
  * Change ID: CHG-ITS-20261220-W3W4
  * Date: 2026-12-20
- * Purpose: shows W3 (a repeat call within the limits in docs section 3 gets one Razorpay order; claim row first; unique index) and W4 (dead credit rows listed for the owner
- *   without any payer e-mail; read-only status route guarded by the reconcile key).
+ * Purpose: shows the 0.3.3 credit-order claim (table credit_order_claim, migration 0016) inside the documented limits, the sweep and dead-row
+ *   behaviour, the read-only status route, the kill switch, and that migration 0016 adds a table and no index on pay_order.
  * Real migrations in an in-memory SQLite (test/d1-sqlite.js). Razorpay and Moneypenny are stand-ins: no live call, no real money.
  * The status route is imported inside the tests (not at the top), so on the base commit only the tests that need it fail, not the whole file.
  */
-import { describe, expect, test, beforeEach, afterEach } from "bun:test";
+
 import { createHmac } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -69,180 +69,143 @@ beforeEach(async () => {
 });
 afterEach(() => { globalThis.fetch = realFetch; });
 
-describe("W3: a repeat within the documented limits gets one Razorpay order", () => {
+
+describe("W3: one Razorpay order per payment_ref, through the claim table (credit_order_claim)", () => {
+  const insertClaim = (ref, claimId, createdMs) => d.raw.query("INSERT INTO credit_order_claim(site,site_payment_ref,claim_id,created_ms) VALUES(?,?,?,?)").run(MNP_HOST, ref, claimId, createdMs);
   test("two calls at the same moment open ONE Razorpay order, and both get that order back", async () => {
-    orderDelayMs = 30;
+    orderDelayMs = 30; // lets the two calls overlap
     const [a, b] = await Promise.all([order(), order()]);
-    expect(a.status).toBe(200);
-    expect(b.status).toBe(200);
-    const ja = await a.json(), jb = await b.json();
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect((await a.json()).orderId).toBe((await b.json()).orderId);
     expect(orders.length).toBe(1);
-    expect(jb.orderId).toBe(ja.orderId);
-    expect(ja.repeat).toBeUndefined(); // the first call created the order
-    expect(jb.repeat).toBe(true); // the second call waited for the claim and answered with the same order
-    expect(rows("SELECT rzp_order_id, status FROM pay_order WHERE site_payment_ref='ord_AAA'")).toEqual([{ rzp_order_id: ja.orderId, status: "created" }]);
+    expect(row("SELECT COUNT(*) AS n FROM credit_order_claim").n).toBe(0);
   });
   test("a repeat after the first call returns the same order, marked repeat, and makes no second Razorpay order", async () => {
-    const a = await (await order()).json();
-    const r = await order();
-    expect(r.status).toBe(200);
-    const b = await r.json();
-    expect(b).toMatchObject({ ok: true, orderId: a.orderId, repeat: true, amount_minor: 239900, currency: "INR" });
+    const first = await (await order()).json();
+    const again = await (await order()).json();
+    expect(again).toMatchObject({ orderId: first.orderId, repeat: true });
     expect(orders.length).toBe(1);
   });
   test("the answer for a valid new order keeps its shape: ok, txn_id, keyId, orderId, amount_minor, currency", async () => {
     const j = await (await order()).json();
     expect(Object.keys(j).sort()).toEqual(["amount_minor", "currency", "keyId", "ok", "orderId", "txn_id"]);
-    expect(j.txn_id).toBe("MNP-ord_AAA");
   });
-  test("a Razorpay failure removes the claim: the payer gets an error, no row is left, and a retry makes one order", async () => {
+  test("a failed Razorpay reply (no order id) gives 502, releases the claim, writes no pay_order row, and a retry makes one order", async () => {
     failOrders = true;
     const r = await order();
     expect(r.status).toBe(502);
-    expect(rows("SELECT * FROM pay_order WHERE site_payment_ref='ord_AAA'").length).toBe(0);
+    expect((await r.json()).orderId).toBeUndefined();
+    expect(row("SELECT COUNT(*) AS n FROM credit_order_claim").n).toBe(0);
+    expect(row("SELECT COUNT(*) AS n FROM pay_order").n).toBe(0);
     failOrders = false;
-    const ok = await order();
-    expect(ok.status).toBe(200);
+    expect((await order()).status).toBe(200);
     expect(orders.length).toBe(1);
-    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE status='claiming'").n).toBe(0);
   });
-  test("after a successful call, no claim_ row remains and the recorded id starts with order_", async () => {
-    await order();
-    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE rzp_order_id LIKE 'claim\\_%' ESCAPE '\\'").n).toBe(0);
-    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE rzp_order_id NOT LIKE 'order\\_%' ESCAPE '\\'").n).toBe(0);
-  });
-  test("a FRESH claim (under 2 minutes old) is waited for, answers 409, and is not taken over", async () => {
-    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms) VALUES('claim_fresh',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'claiming',?)").run(MNP_HOST, Date.now());
+  test("a fresh claim (under 2 minutes old) is not taken over: a second call waits about 5 seconds and answers 409 in_progress", async () => {
+    insertClaim("ord_AAA", "claim_FRESH", Date.now());
     const r = await order();
     expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "in_progress" });
     expect(orders.length).toBe(0);
-    expect(row("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_AAA'").rzp_order_id).toBe("claim_fresh");
+    expect(row("SELECT claim_id FROM credit_order_claim WHERE site_payment_ref='ord_AAA'").claim_id).toBe("claim_FRESH");
   }, 30000);
-  test("a STALE claim (older than 2 minutes, its call died) is taken over: one new order, and the row takes its order id", async () => {
-    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms) VALUES('claim_stale',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'claiming',?)").run(MNP_HOST, Date.now() - 180_000);
+  test("a stale claim (older than 2 minutes) is taken over by a repeat: one Razorpay order, and the claim is released once recorded", async () => {
+    insertClaim("ord_AAA", "claim_OLD", Date.now() - 180_000);
     const r = await order();
     expect(r.status).toBe(200);
-    const j = await r.json();
-    expect(j).toMatchObject({ ok: true, orderId: "order_G1" });
-    expect(j.repeat).toBeUndefined();
     expect(orders.length).toBe(1);
-    expect(rows("SELECT rzp_order_id, status FROM pay_order WHERE site_payment_ref='ord_AAA'")).toEqual([{ rzp_order_id: "order_G1", status: "created" }]);
+    expect(row("SELECT COUNT(*) AS n FROM credit_order_claim").n).toBe(0);
+    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE site_payment_ref='ord_AAA'").n).toBe(1);
   });
-  test("two calls find the same stale claim: only one takes it over, so one Razorpay order, and both get it", async () => {
-    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms) VALUES('claim_stale2',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'claiming',?)").run(MNP_HOST, Date.now() - 180_000);
+  test("two calls find the same stale claim: one conditional UPDATE wins, so one Razorpay order, and both get it", async () => {
+    insertClaim("ord_AAA", "claim_OLD", Date.now() - 180_000);
     orderDelayMs = 30;
     const [a, b] = await Promise.all([order(), order()]);
-    expect(a.status).toBe(200);
-    expect(b.status).toBe(200);
+    expect([a.status, b.status]).toEqual([200, 200]);
     expect((await a.json()).orderId).toBe((await b.json()).orderId);
     expect(orders.length).toBe(1);
   });
-  test("a claim with a different amount is refused with 409 at once, while it is still being set up", async () => {
-    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms) VALUES('claim_other',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'claiming',?)").run(MNP_HOST, Date.now());
-    const t0 = Date.now();
-    expect((await order(body({ credits: 5100, amount_minor: 349900 }))).status).toBe(409);
-    expect(Date.now() - t0).toBeLessThan(1000); // no waiting: the mismatch is seen first
-    expect((await order(body({ payer_email: "other@example.com" }))).status).toBe(409);
-    expect(orders.length).toBe(0);
+  test("the first call's claim is taken over during its Razorpay call: it writes no pay_order row, answers 502 with no order id, and the takeover's order is the one recorded", async () => {
+    let release;
+    gateHold = new Promise((r) => { release = r; });
+    gateNext = true;
+    const first = order(); // its claim is written, then its Razorpay call is held by the gate
+    let takeoverOrder = null;
+    try {
+      for (let i = 0; i < 400 && gatedEntered < 1; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(gatedEntered).toBe(1);
+      d.raw.query("UPDATE credit_order_claim SET created_ms=?").run(Date.now() - 180_000); // make the first call's claim stale
+      const second = await order(); // takes the claim over, records its own order
+      expect(second.status).toBe(200);
+      takeoverOrder = (await second.json()).orderId;
+    } finally {
+      release(); // always let the held call finish, so a failure here cannot hang the test
+    }
+    const firstRes = await first;
+    expect(firstRes.status).toBe(502);
+    expect((await firstRes.json()).orderId).toBeUndefined();
+    expect(rows("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_AAA'").map((r) => r.rzp_order_id)).toEqual([takeoverOrder]);
+    expect(orders.length).toBe(2);
   });
-  test("a repeat with a different amount under the same payment_ref is still refused with 409 (also for a recorded order)", async () => {
-    await order();
-    expect((await order(body({ credits: 5100, amount_minor: 349900 }))).status).toBe(409);
-    expect((await order(body({ payer_email: "other@example.com" }))).status).toBe(409);
-    expect(orders.length).toBe(1);
-  });
-  test("a Razorpay call that never answers gives up after the timeout: 502, the claim is removed, and a retry works", async () => {
+  test("a Razorpay call that never answers gives up after the timeout (50 ms in this test): 502, the claim is released, and a retry works", async () => {
     env.CREDIT_ORDER_TIMEOUT_MS = "50";
     hangOrders = true;
     // The test's own bound: the hung call never answers on its own, so the test races the call against a 3-second timer.
-    // If the timeout were removed, the race ends after 3 seconds with a failing expect; the test does not wait for the call.
     const t0 = Date.now();
     const r = await Promise.race([order(), new Promise((res) => setTimeout(() => res("NO ANSWER within 3 seconds"), 3000))]);
     expect(typeof r).not.toBe("string");
     expect(r.status).toBe(502);
     expect(Date.now() - t0).toBeLessThan(3000);
-    expect(rows("SELECT * FROM pay_order WHERE site_payment_ref='ord_AAA'").length).toBe(0);
+    expect(row("SELECT COUNT(*) AS n FROM pay_order").n).toBe(0);
+    expect(row("SELECT COUNT(*) AS n FROM credit_order_claim").n).toBe(0);
     hangOrders = false;
     expect((await order()).status).toBe(200);
     expect(orders.length).toBe(1);
   });
-  test("the database fails after Razorpay opened the order: 502, the row stays a claim, and a repeat call after 2 minutes takes it over (a second order)", async () => {
-    const real = env.DB;
-    let failStep3 = true;
-    env.DB = { batch: real.batch, prepare: (s) => { if (failStep3 && s.startsWith("UPDATE pay_order SET rzp_order_id=?, status='created'")) return { bind: () => ({ run: async () => { throw new Error("database unavailable"); } }) }; return real.prepare(s); } };
-    const r = await order();
-    expect(r.status).toBe(502);
+  test("a repeat with a different amount under the same payment_ref is refused with 409 (for a recorded order)", async () => {
+    expect((await order()).status).toBe(200);
+    const r = await order(body({ credits: 5100, amount_minor: 349900 }));
+    expect(r.status).toBe(409);
     expect(orders.length).toBe(1);
-    expect(row("SELECT status FROM pay_order WHERE site_payment_ref='ord_AAA'").status).toBe("claiming");
-    failStep3 = false;
-    d.raw.query("UPDATE pay_order SET created_ms=? WHERE site_payment_ref='ord_AAA'").run(Date.now() - 180_000);
-    const again = await order();
-    expect(again.status).toBe(200);
-    expect(orders.length).toBe(2); // LIMIT: the first order is not recorded in pay_order; this test does not check whether Razorpay has a payment on it
-    expect(row("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_AAA'").rzp_order_id).toBe((await again.json()).orderId);
   });
-  test("a first call slower than about 5 seconds gives the second call a 409 (stated limit), and still only one Razorpay order", async () => {
-    orderDelayMs = 5600; // longer than the repeat call's wait of about 5 seconds
-    const [a, b] = await Promise.all([order(), order()]);
-    expect(a.status).toBe(200);
-    expect(b.status).toBe(409);
-    expect(await b.json()).toMatchObject({ error: "this payment is still being set up, try again in a moment" });
-    expect(orders.length).toBe(1);
-  }, 60000);
-  test("the claim-ownership check: if a refused claim were treated as owned, two Razorpay orders result and one is never recorded (this test fails then)", async () => {
-    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms,txn_id,game_id) VALUES('order_WIN2',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'created',?,'MNP-ord_AAA','G1')").run(MNP_HOST, Date.now());
-    let hide = true;
-    const real = env.DB;
-    env.DB = { batch: real.batch, prepare: (s) => { if (hide && s.startsWith("SELECT * FROM pay_order WHERE site=? AND site_payment_ref=?")) { hide = false; return { bind: () => ({ first: async () => null }) }; } return real.prepare(s); } };
-    await order();
-    expect(orders.length).toBe(0); // a second Razorpay order here would be the bug: one order created and never recorded
-    expect(rows("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_AAA'").map((r) => r.rzp_order_id)).toEqual(["order_WIN2"]);
+  test("no pay_order row ever holds a claim id or a claiming status, and a success leaves no claim row", async () => {
+    expect((await order()).status).toBe(200);
+    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE rzp_order_id LIKE 'claim_%' OR status = 'claiming'").n).toBe(0);
+    expect(row("SELECT COUNT(*) AS n FROM credit_order_claim").n).toBe(0);
   });
-  test("the unique index refuses a racing claim: the call reads the winner's recorded order and opens no order of its own", async () => {
-    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms,txn_id,game_id) VALUES('order_WIN',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'created',?,'MNP-ord_AAA','G1')").run(MNP_HOST, Date.now());
-    // the winner is hidden from the first look only, as if it was written just after that look (the race)
-    let hide = true;
-    const real = env.DB;
-    env.DB = { batch: real.batch, prepare: (s) => { if (hide && s.startsWith("SELECT * FROM pay_order WHERE site=? AND site_payment_ref=?")) { hide = false; return { bind: () => ({ first: async () => null }) }; } return real.prepare(s); } };
-    const res = await order();
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ orderId: "order_WIN", repeat: true });
-    expect(orders.length).toBe(0);
+  test("migration 0016 adds the claim table and no index on pay_order: pay_order keeps its shape", () => {
+    const names = rows("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='pay_order'").map((r) => r.name);
+    expect(names.some((n) => /credit_ref/.test(n))).toBe(false);
+    expect(rows("PRAGMA table_info(credit_order_claim)").map((c) => c.name).sort()).toEqual(["claim_id", "created_ms", "site", "site_payment_ref"]);
   });
 });
 
-describe("W3: the unique index (migration 0016) and the duplicate finder", () => {
-  test("the database refuses a second credit row for the same site and payment_ref (unique conflict)", () => {
-    const ins = (id) => d.raw.query("INSERT OR IGNORE INTO pay_order(rzp_order_id,site,product,plan,site_payment_ref,currency,amount_minor,status,created_ms) VALUES(?,?,'moneypenny_credits','credits_3400','ord_X','INR',239900,'created',1)").run(id, MNP_HOST);
-    expect(ins("order_1").changes).toBe(1);
-    expect(ins("order_2").changes).toBe(0);
-    expect(rows("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_X'").length).toBe(1);
+describe("audit PAY3-B3 and B11: a stalled reply body, and a game row with the same payment_ref", () => {
+
+  test("the 8-second limit covers the reply BODY (this test sets CREDIT_ORDER_TIMEOUT_MS to 50, so the default is not exercised): a body that stalls gives 502, the claim is deleted, and a retry works (fails without the order-id check)", async () => {
+    env.CREDIT_ORDER_TIMEOUT_MS = "50";
+    bodyStall = true;
+    // bound of this test itself: if the body stall were not ended by the timeout, the call would never return. Race it against 3 s and FAIL at once.
+    const r = await Promise.race([order(), new Promise((res) => setTimeout(() => res("NO ANSWER within 3 seconds"), 3000))]);
+    expect(typeof r).not.toBe("string");
+    expect(r.status).toBe(502);
+    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE site_payment_ref='ord_AAA'").n).toBe(0);
+    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE status='claiming'").n).toBe(0);
+    bodyStall = false;
+    const again = await order();
+    expect(again.status).toBe(200);
+    expect(orders.length).toBe(1);
   });
-  test("the index covers credit orders only: game orders may reuse a payment_ref, as before", () => {
-    const ins = (id, product) => d.raw.query("INSERT OR IGNORE INTO pay_order(rzp_order_id,site,product,plan,site_payment_ref,currency,amount_minor,status,created_ms) VALUES(?,?,?,'p','ord_G',?,?,'created',1)").run(id, MNP_HOST, product, "INR", 100);
-    expect(ins("order_g1", "corporate_bingo").changes).toBe(1);
-    expect(ins("order_g2", "corporate_bingo").changes).toBe(1);
-    expect(ins("order_c1", "moneypenny_credits").changes).toBe(1);
-  });
-  test("migration 0016 stops when duplicate credit rows already exist, and the duplicate finder lists them", () => {
-    const raw = new Database(":memory:");
-    const dir = join(import.meta.dir, "..", "migrations");
-    const files = readdirSync(dir).filter((x) => x.endsWith(".sql")).sort();
-    for (const f of files.filter((x) => !x.startsWith("0016"))) raw.exec(readFileSync(join(dir, f), "utf8"));
-    raw.query("INSERT INTO pay_order(rzp_order_id,site,product,plan,site_payment_ref,currency,amount_minor,status,created_ms) VALUES('order_d1',?,'moneypenny_credits','credits_3400','ord_D','INR',239900,'created',1)").run(MNP_HOST);
-    raw.query("INSERT INTO pay_order(rzp_order_id,site,product,plan,site_payment_ref,currency,amount_minor,status,created_ms) VALUES('order_d2',?,'moneypenny_credits','credits_3400','ord_D','INR',239900,'created',2)").run(MNP_HOST);
-    // run the statement itself (comment lines removed first: bun:sqlite exec() does not report this error when comments precede it)
-    const stmt = readFileSync(join(dir, "0016_credit_order_claim_unique.sql"), "utf8").split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
-    expect(() => raw.query(stmt).run()).toThrow();
-    // the read-only duplicate finder in the docs must find exactly that pair
-    const doc = readFileSync(join(import.meta.dir, "..", "docs", "CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md"), "utf8");
-    const sql = doc.split("-- BEGIN duplicate-finder")[1].split("-- END duplicate-finder")[0];
-    const found = raw.query(sql).all();
-    expect(found.length).toBe(1);
-    expect(found[0]).toMatchObject({ site: MNP_HOST, site_payment_ref: "ord_D", n: 2 });
-    expect(sql.trim().toUpperCase().startsWith("SELECT")).toBe(true);
+
+  test("a game row (another product) with the same payment_ref does not block a credit order", async () => {
+    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,currency,amount_minor,status,created_ms) VALUES('order_GAME',?,'sales','corporate_bingo','p','ord_AAA','INR',1,'created',1)").run(MNP_HOST);
+    const r = await order();
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ orderId: "order_G1" });
+    expect(orders.length).toBe(1);
   });
 });
+
 
 describe("W4: dead credit rows are listed for the owner, without the payer e-mail column", () => {
   beforeEach(async () => { await order(); });
@@ -345,88 +308,6 @@ describe("the game order route cannot write a credit row (audit PAY3-A1 item 3)"
   });
 });
 
-describe("audit PAY3-B3: a stalled reply body, a failed claim DELETE, and a game row with the same payment_ref", () => {
-  test("the 8-second limit covers the reply BODY (this test sets CREDIT_ORDER_TIMEOUT_MS to 50, so the default is not exercised): a body that stalls gives 502, the claim is deleted, and a retry works (fails without the order-id check)", async () => {
-    env.CREDIT_ORDER_TIMEOUT_MS = "50";
-    bodyStall = true;
-    // bound of this test itself: if the body stall were not ended by the timeout, the call would never return. Race it against 3 s and FAIL at once.
-    const r = await Promise.race([order(), new Promise((res) => setTimeout(() => res("NO ANSWER within 3 seconds"), 3000))]);
-    expect(typeof r).not.toBe("string");
-    expect(r.status).toBe(502);
-    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE site_payment_ref='ord_AAA'").n).toBe(0);
-    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE status='claiming'").n).toBe(0);
-    bodyStall = false;
-    const again = await order();
-    expect(again.status).toBe(200);
-    expect(orders.length).toBe(1);
-  });
-  test("a failed claim DELETE still answers 502; the claim stays until a repeat call after 2 minutes takes it over", async () => {
-    const real = env.DB;
-    env.DB = { batch: real.batch, prepare: (s) => { if (s.startsWith("DELETE FROM pay_order")) return { bind: () => ({ run: async () => { throw new Error("database unavailable"); } }) }; return real.prepare(s); } };
-    failOrders = true;
-    const r = await order();
-    expect(r.status).toBe(502);
-    expect(row("SELECT status FROM pay_order WHERE site_payment_ref='ord_AAA'").status).toBe("claiming");
-    env.DB = real;
-    failOrders = false;
-    d.raw.query("UPDATE pay_order SET created_ms=? WHERE site_payment_ref='ord_AAA'").run(Date.now() - 180_000);
-    expect((await order()).status).toBe(200);
-    expect(orders.length).toBe(1);
-  });
-  test("a game row (another product) with the same payment_ref does not block a credit order", async () => {
-    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,currency,amount_minor,status,created_ms) VALUES('order_GAME',?,'sales','corporate_bingo','p','ord_AAA','INR',1,'created',1)").run(MNP_HOST);
-    const r = await order();
-    expect(r.status).toBe(200);
-    expect(await r.json()).toMatchObject({ orderId: "order_G1" });
-    expect(orders.length).toBe(1);
-  });
-});
-
-describe("deploy window: the 0.3.3 code WITHOUT migration 0016 loses no recorded order", () => {
-  test("with the unique index absent and both prior lookups hidden (the race), two calls get two orders, both recorded, none left as a claim", async () => {
-    d.raw.exec("DROP INDEX pay_order_credit_ref_uq");
-    // hide the first prior lookup of each of the two calls, so both claim (the window the index would otherwise close)
-    let hidden = 0;
-    const real = env.DB;
-    env.DB = { batch: real.batch, prepare: (s) => { if (hidden < 2 && s.startsWith("SELECT * FROM pay_order WHERE site=? AND site_payment_ref=? AND product=")) { hidden++; return { bind: () => ({ first: async () => null }) }; } return real.prepare(s); } };
-    orderDelayMs = 30;
-    const [a, b] = await Promise.all([order(), order()]);
-    expect(a.status).toBe(200);
-    expect(b.status).toBe(200);
-    const ids = [(await a.json()).orderId, (await b.json()).orderId];
-    expect(new Set(ids).size).toBe(2);
-    expect(rows("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_AAA' ORDER BY rzp_order_id").map((r) => r.rzp_order_id)).toEqual([...ids].sort());
-    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE status='claiming'").n).toBe(0);
-    expect(orders.length).toBe(2);
-  });
-});
-
-describe("W3: a takeover while the first call waits in Razorpay: step 3 changes zero rows", () => {
-  test("the first call's step-3 UPDATE changes 0 rows: it answers 502 with no order id, and the takeover's order is the one recorded", async () => {
-    let release;
-    gateHold = new Promise((r) => { release = r; });
-    gateNext = true;
-    const first = order(); // its claim row is written, then its Razorpay call is held by the gate
-    let takeoverOrder = null;
-    try {
-      for (let i = 0; i < 400 && gatedEntered < 1; i++) await new Promise((r) => setTimeout(r, 5));
-      expect(gatedEntered).toBe(1);
-      // make the claim stale; the repeat call takes it over and records its own order (its Razorpay call is not held)
-      d.raw.query("UPDATE pay_order SET created_ms=? WHERE site_payment_ref='ord_AAA'").run(Date.now() - 180_000);
-      const second = await order();
-      expect(second.status).toBe(200);
-      takeoverOrder = (await second.json()).orderId;
-    } finally {
-      release(); // always let the held call finish, so a failure here cannot hang the test
-    }
-    const firstRes = await first;
-    expect(firstRes.status).toBe(502);
-    const firstBody = await firstRes.json();
-    expect(firstBody.orderId).toBeUndefined();
-    expect(row("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_AAA'").rzp_order_id).toBe(takeoverOrder);
-    expect(orders.length).toBe(2);
-  });
-});
 
 describe("W4: the sweep files missing credit payments oldest first; stranded payments do not use its limit", () => {
   test("26 missing credit payments are all filed across two sweeps, and 25 older stranded payments are never filed", async () => {
@@ -496,6 +377,8 @@ describe("W4: the sweep's filing rule, and payments whose filing throws", () => 
   });
 });
 
+
+
 describe("kill switch: CREDIT_ORDER_PAUSED=1 pauses credit orders before any database or Razorpay call", () => {
   test("paused answers 503 with a payer-safe body, calls no Razorpay, and writes no row", async () => {
     env.CREDIT_ORDER_PAUSED = "1";
@@ -504,6 +387,25 @@ describe("kill switch: CREDIT_ORDER_PAUSED=1 pauses credit orders before any dat
     expect(await r.json()).toEqual({ error: "paused" });
     expect(orders.length).toBe(0);
     expect(row("SELECT COUNT(*) AS n FROM pay_order").n).toBe(0);
+    expect(row("SELECT COUNT(*) AS n FROM credit_order_claim").n).toBe(0);
+  });
+  test("paused keeps existing rows: a recorded order and a repeat during the pause are answered 503, and nothing is changed", async () => {
+    env.CREDIT_ORDER_PAUSED = "0";
+    expect((await order()).status).toBe(200);
+    const before = row("SELECT COUNT(*) AS n FROM pay_order").n;
+    env.CREDIT_ORDER_PAUSED = "1";
+    expect((await order()).status).toBe(503);
+    expect(row("SELECT COUNT(*) AS n FROM pay_order").n).toBe(before);
+    expect(orders.length).toBe(1);
+  });
+  test("the switch is checked before the body is read: a request with a bad body is answered 503, not 400", async () => {
+    env.CREDIT_ORDER_PAUSED = "1";
+    const r = await orderRoute({ request: new Request("https://x/api/pay/credit-order", { method: "POST", headers: { "x-site-key": "mk" }, body: "{not json" }), env });
+    expect(r.status).toBe(503);
+  });
+  test("only the exact value 1 pauses: '0' and 'true' do not", async () => {
+    env.CREDIT_ORDER_PAUSED = "true";
+    expect((await order()).status).toBe(200);
   });
   test("unpaused (switch not set to 1) opens the order as before", async () => {
     env.CREDIT_ORDER_PAUSED = "0";
