@@ -1,10 +1,33 @@
+/*
+ * Project: IT_SERVICES
+ * Version: 0.3.3
+ * Change ID: CHG-ITS-20261220-W3W4
+ * Date: 2026-12-20
+ * Purpose (W4, audit F-046): a dead credit row (Moneypenny refused it, retries ran out, or it was refunded or disputed) is now listed
+ *   for the owner: the run answer carries up to 20 dead rows, and GET /api/pay/credit-outbox-status returns the counts and the same list.
+ *   No e-mail or message is sent by this file. No payer e-mail is read or returned.
+ */
 // The push to Moneypenny (backup path for a closed browser tab): a captured payment for a Moneypenny credit order is told to Moneypenny,
 // signed with the PURCHASE key that only this service holds, once per Razorpay payment id. Moneypenny credits the lot and pays the game in one step.
 //   env.MNP_BASE_URL, env.MNP_KEY_ID, env.MNP_KEY_SECRET   (secrets; unset = nothing is sent, rows wait)
 import { hmacHex, sha256, MNP_HOST } from "./_lib.js";
 const MIN = 60_000, MAX_ATTEMPTS = 10;
 const PATH = "/v1/game_pay/payment_confirmed";
+// the owner sees at most this many dead rows at once (keeps the answer short; the count is always exact)
+const DEAD_LIST_MAX = 20;
 const mnpReady = (env) => !!(env.MNP_BASE_URL && env.MNP_KEY_ID && env.MNP_KEY_SECRET);
+
+/** The dead rows for the owner. Only the columns named here are read: the payer's e-mail is deliberately NOT selected, so it can never leak into an answer. */
+export async function deadRowsOf(db) {
+  return (await db.prepare("SELECT rzp_payment_id, mp_order_id, last_error, attempts, created_ms, amount_minor, currency FROM credit_outbox WHERE status='dead' ORDER BY created_ms LIMIT ?").bind(DEAD_LIST_MAX).all()).results ?? [];
+}
+
+/** Read-only status for the owner: how many rows are in each state, and the dead rows. It changes nothing and sends nothing. */
+export async function creditOutboxStatus(db) {
+  const counts = { pending: 0, sent: 0, dead: 0 };
+  for (const r of (await db.prepare("SELECT status, COUNT(*) AS n FROM credit_outbox GROUP BY status").all()).results ?? []) counts[r.status] = r.n;
+  return { counts, dead_total: counts.dead, dead_rows: await deadRowsOf(db) };
+}
 
 /** Moneypenny's signing rule: HMAC-SHA256(secret, [timestamp, nonce, METHOD, pathWithQuery, sha256hex(body), idempotencyKey].join("\n")). */
 export async function signedPost(env, path, bodyObj, idem, now = Date.now()) {
@@ -61,5 +84,6 @@ export async function runCreditOutbox(env, db, now = Date.now(), limit = 25, { r
   const due = (await db.prepare("SELECT rzp_payment_id id FROM credit_outbox WHERE status='pending' AND next_ms<=? ORDER BY next_ms LIMIT ?").bind(now, limit).all()).results ?? [];
   for (const d of due) { const r = await deliverCredit(env, db, d.id, now); if (r.sent) sent++; if (r.dead) dead++; }
   const stuck = (await db.prepare("SELECT COUNT(*) n FROM credit_outbox WHERE status='dead'").first())?.n ?? 0;
-  return { queued, due: due.length, sent, dead, dead_total: stuck };
+  // the owner's list of dead rows travels with the count, so the run's log shows which payments need a person (no e-mail in it)
+  return { queued, due: due.length, sent, dead, dead_total: stuck, dead_rows: await deadRowsOf(db) };
 }

@@ -1,0 +1,233 @@
+/*
+ * Project: IT_SERVICES
+ * Version: 0.3.3
+ * Change ID: CHG-ITS-20261220-W3W4
+ * Date: 2026-12-20
+ * Purpose: proves W3 (one Razorpay order per credit payment_ref, claim row first, unique index) and W4 (dead credit rows listed for the owner
+ *   without any payer e-mail; read-only status route guarded by the reconcile key).
+ * Real migrations in an in-memory SQLite (test/d1-sqlite.js). Razorpay and Moneypenny are stand-ins: no live call, no real money.
+ * The status route is imported inside the tests (not at the top), so on the base commit only the tests that need it fail, not the whole file.
+ */
+import { describe, expect, test, beforeEach, afterEach } from "bun:test";
+import { createHmac } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { Database } from "bun:sqlite";
+import { makeD1 } from "./d1-sqlite.js";
+import { MNP_HOST } from "../functions/_lib.js";
+import { onRequestPost as orderRoute } from "../functions/api/pay/credit-order.js";
+import { onRequestPost as runRoute } from "../functions/api/pay/credit-outbox-run.js";
+import { handleRazorpayWebhook } from "../functions/_central.js";
+
+const SECRET = "test_secret_value", WH = "whsec_test", MNP_SECRET = "mnp-purchase-secret", RK = "recon-key";
+const sign = (o, p) => createHmac("sha256", SECRET).update(`${o}|${p}`).digest("hex");
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+const sha = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))), (x) => x.toString(16).padStart(2, "0")).join("");
+let d, env, orders, rzp, seq, mnp, failOrders, orderDelayMs, realFetch = globalThis.fetch;
+const row = (sql, ...a) => d.raw.query(sql).get(...a);
+const rows = (sql, ...a) => d.raw.query(sql).all(...a);
+const body = (o = {}) => ({ site: MNP_HOST, payment_ref: "ord_AAA", mp_order_ref: "gp:G1:1", credits: 3400, amount_minor: 239900, currency: "INR", payer_email: "org@example.com", game_id: "G1", ...o });
+const order = (b = body(), key = "mk") => orderRoute({ request: new Request("https://x/api/pay/credit-order", { method: "POST", headers: { "x-site-key": key }, body: JSON.stringify(b) }), env });
+const captured = (o = {}) => ({ id: "pay_G1", order_id: "order_G1", amount: 239900, currency: "INR", status: "captured", method: "upi", email: "typed.in.card.window@other.in", created_at: 1, notes: { site: MNP_HOST, game_id: "G1" }, ...o });
+const hook = (pay, id = "evt1") => {
+  const ev = JSON.stringify({ id, event: "payment.captured", created_at: 1, payload: { payment: { entity: pay } } });
+  return handleRazorpayWebhook(new Request("https://x/api/pay/webhook", { method: "POST", headers: { "x-razorpay-signature": createHmac("sha256", WH).update(ev).digest("hex"), "x-razorpay-event-id": id }, body: ev }), env, "corporate-tambola.pages.dev");
+};
+const run = () => runRoute({ request: new Request("https://x/api/pay/credit-outbox-run", { method: "POST", headers: { "x-reconcile-key": RK } }), env });
+// the status route is loaded here, not at the top of the file (see the header comment)
+const statusCall = async (key) => (await import("../functions/api/pay/credit-outbox-status.js")).onRequestGet({ request: new Request("https://x/api/pay/credit-outbox-status", { method: "GET", headers: key === undefined ? {} : { "x-reconcile-key": key } }), env });
+const ALLOWED_DEAD_FIELDS = ["amount_minor", "attempts", "created_ms", "currency", "last_error", "mp_order_id", "rzp_payment_id"];
+
+beforeEach(async () => {
+  d = makeD1(); orders = []; rzp = new Map(); seq = 0; failOrders = false; orderDelayMs = 0; mnp = { calls: [], status: 200, down: false };
+  env = { DB: d.db, RAZORPAY_KEY_ID: "rzp_test_abc", RAZORPAY_KEY_SECRET: SECRET, RAZORPAY_WEBHOOK_SECRET: WH, RECONCILE_KEY: RK, MNP_BASE_URL: "https://moneypenny.example", MNP_KEY_ID: "mk_purchase", MNP_KEY_SECRET: MNP_SECRET };
+  d.raw.query("UPDATE site SET key_hash=?, active=1 WHERE host=?").run(await sha("mk"), MNP_HOST);
+  globalThis.fetch = async (url, init = {}) => {
+    url = String(url);
+    if (url.startsWith("https://moneypenny.example")) {
+      if (mnp.down) throw new Error("connection refused");
+      mnp.calls.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+      return json(mnp.status === 200 ? { ok: true } : { ok: false, error: { code: "payer_mismatch" } }, mnp.status);
+    }
+    if (url.endsWith("/v1/orders") && init.method === "POST") {
+      if (orderDelayMs) await new Promise((r) => setTimeout(r, orderDelayMs)); // lets two calls overlap, as they do on the live site
+      if (failOrders) return json({ error: { description: "razorpay is down" } }, 500);
+      const b = JSON.parse(init.body); const o = { id: "order_G" + ++seq, ...b }; orders.push(o); return json(o);
+    }
+    const m = url.match(/\/payments\/(pay_\w+)$/);
+    if (m) return rzp.has(m[1]) ? json(rzp.get(m[1])) : json({ error: { description: "not found" } }, 404);
+    return json({ error: { description: "unexpected " + url } }, 500);
+  };
+});
+afterEach(() => { globalThis.fetch = realFetch; });
+
+describe("W3: one Razorpay order per credit payment_ref", () => {
+  test("two calls at the same moment open ONE Razorpay order, and both get that order back", async () => {
+    orderDelayMs = 30;
+    const [a, b] = await Promise.all([order(), order()]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    const ja = await a.json(), jb = await b.json();
+    expect(orders.length).toBe(1);
+    expect(jb.orderId).toBe(ja.orderId);
+    expect(ja.repeat).toBeUndefined(); // the first call created the order
+    expect(jb.repeat).toBe(true); // the second call waited for the claim and answered with the same order
+    expect(rows("SELECT rzp_order_id, status FROM pay_order WHERE site_payment_ref='ord_AAA'")).toEqual([{ rzp_order_id: ja.orderId, status: "created" }]);
+  });
+  test("a repeat after the first call returns the same order, marked repeat, and makes no second Razorpay order", async () => {
+    const a = await (await order()).json();
+    const r = await order();
+    expect(r.status).toBe(200);
+    const b = await r.json();
+    expect(b).toMatchObject({ ok: true, orderId: a.orderId, repeat: true, amount_minor: 239900, currency: "INR" });
+    expect(orders.length).toBe(1);
+  });
+  test("the answer for a valid new order keeps its shape: ok, txn_id, keyId, orderId, amount_minor, currency", async () => {
+    const j = await (await order()).json();
+    expect(Object.keys(j).sort()).toEqual(["amount_minor", "currency", "keyId", "ok", "orderId", "txn_id"]);
+    expect(j.txn_id).toBe("MNP-ord_AAA");
+  });
+  test("a Razorpay failure removes the claim: the payer gets an error, no row is left, and a retry makes one order", async () => {
+    failOrders = true;
+    const r = await order();
+    expect(r.status).toBe(502);
+    expect(rows("SELECT * FROM pay_order WHERE site_payment_ref='ord_AAA'").length).toBe(0);
+    failOrders = false;
+    const ok = await order();
+    expect(ok.status).toBe(200);
+    expect(orders.length).toBe(1);
+    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE status='claiming'").n).toBe(0);
+  });
+  test("a finished order has no claim left, and the placeholder never looks like a Razorpay order id", async () => {
+    await order();
+    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE rzp_order_id LIKE 'claim\\_%' ESCAPE '\\'").n).toBe(0);
+    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE rzp_order_id NOT LIKE 'order\\_%' ESCAPE '\\'").n).toBe(0);
+  });
+  test("a claim left behind by a call that died: the repeat waits, then answers 409, and never opens a second order", async () => {
+    d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_email,currency,amount_minor,status,created_ms) VALUES('claim_stuck',?,'sales','moneypenny_credits','credits_3400','ord_AAA','org@example.com','INR',239900,'claiming',?)").run(MNP_HOST, Date.now());
+    const r = await order();
+    expect(r.status).toBe(409);
+    expect(orders.length).toBe(0);
+  }, 30000);
+  test("a repeat with a different amount under the same payment_ref is still refused with 409 (also while claimed)", async () => {
+    await order();
+    expect((await order(body({ credits: 5100, amount_minor: 349900 }))).status).toBe(409);
+    expect((await order(body({ payer_email: "other@example.com" }))).status).toBe(409);
+    expect(orders.length).toBe(1);
+  });
+});
+
+describe("W3: the unique index (migration 0016) and the duplicate finder", () => {
+  test("the database refuses a second credit row for the same site and payment_ref (unique conflict)", () => {
+    const ins = (id) => d.raw.query("INSERT OR IGNORE INTO pay_order(rzp_order_id,site,product,plan,site_payment_ref,currency,amount_minor,status,created_ms) VALUES(?,?,'moneypenny_credits','credits_3400','ord_X','INR',239900,'created',1)").run(id, MNP_HOST);
+    expect(ins("order_1").changes).toBe(1);
+    expect(ins("order_2").changes).toBe(0);
+    expect(rows("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_X'").length).toBe(1);
+  });
+  test("the index covers credit orders only: game orders may reuse a payment_ref, as before", () => {
+    const ins = (id, product) => d.raw.query("INSERT OR IGNORE INTO pay_order(rzp_order_id,site,product,plan,site_payment_ref,currency,amount_minor,status,created_ms) VALUES(?,?,?,'p','ord_G',?,?,'created',1)").run(id, MNP_HOST, product, "INR", 100);
+    expect(ins("order_g1", "corporate_bingo").changes).toBe(1);
+    expect(ins("order_g2", "corporate_bingo").changes).toBe(1);
+    expect(ins("order_c1", "moneypenny_credits").changes).toBe(1);
+  });
+  test("migration 0016 stops when duplicate credit rows already exist, and the duplicate finder lists them", () => {
+    const raw = new Database(":memory:");
+    const dir = join(import.meta.dir, "..", "migrations");
+    const files = readdirSync(dir).filter((x) => x.endsWith(".sql")).sort();
+    for (const f of files.filter((x) => !x.startsWith("0016"))) raw.exec(readFileSync(join(dir, f), "utf8"));
+    raw.query("INSERT INTO pay_order(rzp_order_id,site,product,plan,site_payment_ref,currency,amount_minor,status,created_ms) VALUES('order_d1',?,'moneypenny_credits','credits_3400','ord_D','INR',239900,'created',1)").run(MNP_HOST);
+    raw.query("INSERT INTO pay_order(rzp_order_id,site,product,plan,site_payment_ref,currency,amount_minor,status,created_ms) VALUES('order_d2',?,'moneypenny_credits','credits_3400','ord_D','INR',239900,'created',2)").run(MNP_HOST);
+    expect(() => raw.exec(readFileSync(join(dir, "0016_credit_order_claim_unique.sql"), "utf8"))).toThrow();
+    // the read-only duplicate finder in the docs must find exactly that pair
+    const doc = readFileSync(join(import.meta.dir, "..", "docs", "CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md"), "utf8");
+    const sql = doc.split("-- BEGIN duplicate-finder")[1].split("-- END duplicate-finder")[0];
+    const found = raw.query(sql).all();
+    expect(found.length).toBe(1);
+    expect(found[0]).toMatchObject({ site: MNP_HOST, site_payment_ref: "ord_D", n: 2 });
+    expect(sql.trim().toUpperCase().startsWith("SELECT")).toBe(true);
+  });
+});
+
+describe("W4: dead credit rows are listed for the owner, without any payer e-mail", () => {
+  beforeEach(async () => { await order(); });
+  test("the run answer lists the dead row with only the allowed fields, and never the payer e-mail", async () => {
+    mnp.status = 409;
+    await hook(captured());
+    const res = await run();
+    expect(res.status).toBe(503);
+    const text = await res.text();
+    const j = JSON.parse(text);
+    expect(j.alert).toBe("credit_push_dead");
+    expect(j.dead_total).toBe(1);
+    expect(j.dead_rows.length).toBe(1);
+    expect(Object.keys(j.dead_rows[0]).sort()).toEqual(ALLOWED_DEAD_FIELDS);
+    expect(j.dead_rows[0]).toMatchObject({ rzp_payment_id: "pay_G1", mp_order_id: "ord_AAA", last_error: "payer_mismatch", attempts: 1, amount_minor: 239900, currency: "INR" });
+    expect(text).not.toContain("org@example.com");
+    expect(text).not.toContain("typed.in.card.window@other.in");
+  });
+  test("a payment refunded before delivery goes dead and is listed with its reason; nothing is sent", async () => {
+    mnp.down = true;
+    await hook(captured());
+    d.raw.query("UPDATE payment SET refunded_minor=amount_minor WHERE rzp_payment_id='pay_G1'").run();
+    mnp.down = false;
+    d.raw.query("UPDATE credit_outbox SET next_ms=0").run();
+    const res = await run();
+    expect(res.status).toBe(503);
+    const j = await res.json();
+    expect(mnp.calls.length).toBe(0);
+    expect(j.dead_rows).toEqual([expect.objectContaining({ rzp_payment_id: "pay_G1", last_error: "refunded_or_disputed" })]);
+  });
+  test("the list holds at most 20 rows, while dead_total stays exact", async () => {
+    const ins = d.raw.query("INSERT INTO credit_outbox(rzp_payment_id,rzp_order_id,mp_order_id,payer_email,amount_minor,currency,status,attempts,next_ms,created_ms,last_error) VALUES(?,?,?,?,?,?,'dead',10,0,?,'payer_mismatch')");
+    for (let i = 0; i < 25; i++) ins.run(`pay_X${String(i).padStart(2, "0")}`, `order_X${i}`, `ord_X${i}`, "x@example.com", 100, "INR", 1000 + i);
+    // beforeEach filed one order, which is still pending, so the dead count is exactly the 25 rows added here
+    const j = await (await statusCall(RK)).json();
+    expect(j.dead_total).toBe(25);
+    expect(j.dead_rows.length).toBe(20);
+    expect(j.dead_rows[0].rzp_payment_id).toBe("pay_X00");
+    const ran = await (await run()).json();
+    expect(ran.dead_total).toBe(25);
+    expect(ran.dead_rows.length).toBe(20);
+  });
+  test("the list is the oldest dead rows first", async () => {
+    const ins = d.raw.query("INSERT INTO credit_outbox(rzp_payment_id,rzp_order_id,mp_order_id,payer_email,amount_minor,currency,status,attempts,next_ms,created_ms,last_error) VALUES(?,?,?,?,?,?,'dead',10,0,?,'payer_mismatch')");
+    ins.run("pay_NEWER", "order_N1", "ord_N1", "n@example.com", 100, "INR", 9000);
+    ins.run("pay_OLDER", "order_O1", "ord_O1", "o@example.com", 100, "INR", 5);
+    const j = await (await statusCall(RK)).json();
+    expect(j.dead_rows.map((r) => r.rzp_payment_id)).toEqual(["pay_OLDER", "pay_NEWER"]);
+  });
+});
+
+describe("W4: the read-only status route", () => {
+  beforeEach(async () => { await order(); });
+  test("a wrong key or a missing key is refused with 404 and learns nothing (no counts, no list)", async () => {
+    for (const key of ["wrong", "", undefined]) {
+      const r = await statusCall(key);
+      expect(r.status).toBe(404);
+      expect(await r.text()).toBe("Not found");
+    }
+    env.RECONCILE_KEY = undefined;
+    expect((await statusCall(RK)).status).toBe(404); // no key set on the site: refuses everything
+  });
+  test("the right key answers the counts by status and the same dead list, and changes no row", async () => {
+    mnp.status = 409;
+    await hook(captured());
+    const r = await statusCall(RK);
+    expect(r.status).toBe(200);
+    const text = await r.text();
+    const j = JSON.parse(text);
+    expect(j).toMatchObject({ ok: true, counts: { pending: 0, sent: 0, dead: 1 }, dead_total: 1 });
+    expect(j.dead_rows.map((x) => x.rzp_payment_id)).toEqual(["pay_G1"]);
+    expect(text).not.toContain("org@example.com");
+    expect(row("SELECT status FROM credit_outbox WHERE rzp_payment_id='pay_G1'").status).toBe("dead");
+    expect(mnp.calls.length).toBe(1); // the status route sent nothing (the one call is the refused attempt in the webhook)
+  });
+  test("the status route is not a sweep: it does not send a pending row", async () => {
+    mnp.down = true;
+    await hook(captured());
+    mnp.down = false;
+    const j = await (await statusCall(RK)).json();
+    expect(j.counts.pending).toBe(1);
+    expect(mnp.calls.length).toBe(0);
+  });
+});

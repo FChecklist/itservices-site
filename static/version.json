@@ -1,1 +1,1 @@
-{"name":"itservices-site","version":"0.3.2","released":"2026-12-18","notes":"Comment and docs only (PAY-FIX-1): the credit outbox route names its caller, Moneypenny 5-minute cron. Not deployed. See CHANGELOG.md."}
+{"name":"itservices-site","version":"0.3.3","released":"2026-12-20","notes":"Credit order race fix (one Razorpay order per payment_ref, migration 0016) and dead credit rows listed for the owner (status route). No push alert exists. Not deployed. See CHANGELOG.md."}

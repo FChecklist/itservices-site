@@ -1,3 +1,12 @@
+/*
+ * Project: IT_SERVICES
+ * Version: 0.3.3
+ * Change ID: CHG-ITS-20261220-W3W4
+ * Date: 2026-12-20
+ * Purpose (W3, audit F-045 / M10): two calls with the same payment_ref must never open two Razorpay orders.
+ *   The order row is CLAIMED in the database before Razorpay is asked. The unique index from migration 0016 makes the
+ *   second claim fail, so the second call reads the first call's row instead of opening its own order.
+ */
 import { json, readJson, authSite, rzpFetch, razorpayReady, txnIdOf, MNP_HOST } from "../../_lib.js";
 // POST /api/pay/credit-order   header x-site-key: <Moneypenny's key>.   Called ONLY by Moneypenny (the credit ledger). No game, console or browser calls this.
 // Opens ONE Razorpay order for a credit pack bought for a game. Moneypenny names the pack and the amount, but the amount is not taken on trust:
@@ -40,19 +49,45 @@ export async function onRequestPost({ request, env }) {
   if (b.game_id !== undefined && b.game_id !== null && b.game_id !== "" && !/^[A-Za-z0-9_-]{1,40}$/.test(String(b.game_id))) return json({ error: "bad game id" }, 400);
   const gameId = b.game_id ? String(b.game_id) : "";
   const plan = `credits_${credits}`;
-  // a repeat of the same Moneypenny order returns the same Razorpay order
-  const prior = await env.DB.prepare("SELECT * FROM pay_order WHERE site=? AND site_payment_ref=?").bind(site.host, ref).first();
-  if (prior) {
-    if (prior.amount_minor !== amount || prior.currency !== cur || prior.plan !== plan || (prior.payer_email ?? "") !== payer) return json({ error: "this payment_ref was used for a different order" }, 409);
-    return json({ ok: true, txn_id: prior.txn_id, keyId: env.RAZORPAY_KEY_ID, orderId: prior.rzp_order_id, amount_minor: prior.amount_minor, currency: prior.currency, repeat: true });
-  }
   const txn = txnIdOf(site.host, ref);
+  // STEP 1, the claim. Look for an earlier call for the same payment_ref. If there is none, insert our own row FIRST, with a placeholder
+  // order id. The unique index (migration 0016) refuses a second claim, so only one call can own the claim.
+  // WHY the placeholder: pay_order's order id is the primary key and must be filled, but Razorpay has not given us an id yet.
+  // The placeholder starts with "claim_", never "order_", so no real Razorpay order id can equal it and verify (which needs "order_...") never matches it.
+  // A repeat call that finds a placeholder waits for the owner call to finish (it has the real order id by then) instead of opening a second order.
+  const WAIT_TRIES = 20, WAIT_MS = 250; // about 5 seconds in all, enough for one Razorpay call
+  let claim = null;
+  for (let tries = 0; ; tries++) {
+    // a repeat of the same Moneypenny order returns the same Razorpay order (this check also covers a claim made by another call)
+    const prior = await env.DB.prepare("SELECT * FROM pay_order WHERE site=? AND site_payment_ref=?").bind(site.host, ref).first();
+    if (prior) {
+      if (prior.amount_minor !== amount || prior.currency !== cur || prior.plan !== plan || (prior.payer_email ?? "") !== payer) return json({ error: "this payment_ref was used for a different order" }, 409);
+      if (!String(prior.rzp_order_id).startsWith("claim_")) return json({ ok: true, txn_id: prior.txn_id, keyId: env.RAZORPAY_KEY_ID, orderId: prior.rzp_order_id, amount_minor: prior.amount_minor, currency: prior.currency, repeat: true });
+      // the first call has claimed this payment_ref but has not got its Razorpay order id yet: wait a little, then look again
+      if (tries >= WAIT_TRIES) return json({ error: "this payment is still being set up, try again in a moment" }, 409);
+      await new Promise((r) => setTimeout(r, WAIT_MS));
+      continue;
+    }
+    // no row yet: claim it. The placeholder is random, so two claims never collide on the primary key.
+    const placeholder = "claim_" + crypto.randomUUID().replace(/-/g, "");
+    const ins = await env.DB.prepare("INSERT OR IGNORE INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_user,payer_email,payer_phone,currency,amount_minor,status,created_ms,txn_id,game_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(placeholder, site.host, "sales", "moneypenny_credits", plan, ref, null, payer, null, cur, amount, "claiming", Date.now(), txn, gameId || null).run();
+    if ((ins?.meta?.changes ?? 0) > 0) { claim = placeholder; break; } // we own the claim: go on to Razorpay
+    // the insert was refused by the unique index: another call claimed this payment_ref a moment ago. Go round and read its row.
+    if (tries >= WAIT_TRIES) return json({ error: "this payment is still being set up, try again in a moment" }, 409);
+  }
+  // STEP 2, Razorpay. The notes and the amount are unchanged from before this version.
   const notes = { site: site.host, stream: "sales", product: "moneypenny_credits", plan, variation: plan, payment_ref: ref, credits: String(credits), ...(gameId ? { game_id: gameId } : {}), ...(txn ? { txn_id: txn } : {}) };
   let order;
   try { order = await rzpFetch(env, "/orders", { method: "POST", body: JSON.stringify({ amount, currency: cur, receipt: ref.slice(0, 40), notes }) }); }
-  catch (e) { return json({ error: String(e.message ?? e).slice(0, 200) }, 502); }
-  await env.DB.prepare("INSERT OR IGNORE INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_user,payer_email,payer_phone,currency,amount_minor,status,created_ms,txn_id,game_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-    .bind(order.id, site.host, "sales", "moneypenny_credits", plan, ref, null, payer, null, cur, amount, "created", Date.now(), txn, gameId || null).run();
+  catch (e) {
+    // Razorpay refused, so no order exists. Remove our claim so the payer can try again; a later call then claims it afresh.
+    await env.DB.prepare("DELETE FROM pay_order WHERE rzp_order_id=? AND status='claiming'").bind(claim).run().catch(() => {});
+    return json({ error: String(e.message ?? e).slice(0, 200) }, 502);
+  }
+  // STEP 3, record the real order id on our claim row. Until this runs the row is a placeholder that repeats wait for.
+  try { await env.DB.prepare("UPDATE pay_order SET rzp_order_id=?, status='created' WHERE rzp_order_id=? AND status='claiming'").bind(order.id, claim).run(); }
+  catch (e) { return json({ error: "the order was opened but could not be recorded, do not retry; the owner must check claim rows (see docs)" }, 502); }
   return json({ ok: true, txn_id: txn, keyId: env.RAZORPAY_KEY_ID, orderId: order.id, amount_minor: amount, currency: cur });
 }
 export const onRequest = () => new Response("Not found", { status: 404 });

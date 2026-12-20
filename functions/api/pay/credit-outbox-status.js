@@ -1,0 +1,19 @@
+/*
+ * Project: IT_SERVICES
+ * Version: 0.3.3
+ * Change ID: CHG-ITS-20261220-W3W4
+ * Date: 2026-12-20
+ * Purpose (W4, audit F-046): the owner's read-only signal for dead credit rows. It returns the counts by status and the dead rows (at most 20,
+ *   never a payer e-mail). It changes no row and sends no e-mail or message. NO PUSH ALERT EXISTS: someone has to call this route or read the log.
+ */
+import { json, same } from "../../_lib.js";
+import { creditOutboxStatus } from "../../_mnp.js";
+// GET /api/pay/credit-outbox-status   header x-reconcile-key: <RECONCILE_KEY>
+// Guarded exactly like POST /api/pay/credit-outbox-run: the same key, the same constant-time comparison, and the same 404 for a wrong or missing key
+// (the 404 hides that the route exists). Answer: { counts: {pending, sent, dead}, dead_total, dead_rows: [...] }.
+export async function onRequestGet({ request, env }) {
+  // WHY the same check as the run route: a wrong or missing key must learn nothing, not even the counts.
+  if (!env.RECONCILE_KEY || !same(request.headers.get("x-reconcile-key") ?? "", env.RECONCILE_KEY)) return new Response("Not found", { status: 404 });
+  return json({ ok: true, ...(await creditOutboxStatus(env.DB)) });
+}
+export const onRequest = () => new Response("Not found", { status: 404 });

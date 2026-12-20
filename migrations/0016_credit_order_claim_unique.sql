@@ -1,0 +1,12 @@
+-- Migration 0016 | Project IT_SERVICES | Version 0.3.3 | Change ID CHG-ITS-20261220-W3W4 | Date 2026-12-20
+-- Purpose (W3, audit F-045 / M10): the database refuses a second credit order for the same site and payment_ref.
+-- Without this, two concurrent calls to /api/pay/credit-order could each open a Razorpay order, and one of them was never recorded.
+--
+-- !! BEFORE APPLYING ON LIVE !!  If duplicate rows ALREADY EXIST live, the CREATE UNIQUE INDEX below FAILS and the migration stops.
+-- Run the read-only duplicate finder first (docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md, section 2). If it returns any row, the owner decides
+-- which order stays before this file is applied. Do not apply this file while that list is not empty.
+--
+-- Scope: the index covers ONLY credit orders (product 'moneypenny_credits'). Game orders from functions/api/pay/order.js may reuse a
+-- payment_ref on purpose, and a full index on (site, site_payment_ref) would silently refuse their second row.
+-- Safe to run once. IF NOT EXISTS makes a second run harmless.
+CREATE UNIQUE INDEX IF NOT EXISTS pay_order_credit_ref_uq ON pay_order (site, site_payment_ref) WHERE product = 'moneypenny_credits';
