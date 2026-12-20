@@ -45,8 +45,8 @@ Behaviour changes:
 Notes on the 0.3.2 entry above (its text is not changed in this PR):
 - The 0.3.2 entry says a captured payment is credited when this route is called. The webhook also files and tries delivery itself (`functions/_central.js:95`).
 
-Tests: `test/credit-order-claim-dead-rows.test.js` ({{N_TESTS}} tests). CI runs `bun test test/` on push and pull request.
-Checked on code commit {{C1}}: push run {{R1_PUSH}} and pull request run {{R1_PR}} succeeded. Manual run {{R1_DISPATCH}} (base_proof and mutation): {{R1_SUMMARY}}.
+Tests: `test/credit-order-claim-dead-rows.test.js` (33 tests). CI runs `bun test test/` on push and pull request.
+Checked on code commit edee575660009815b761c1fa8f5f641db2aaff3b: push run 50662949219 and pull request run 50662954378 succeeded. Manual run 50662959371 (base_proof and mutation): test job success (171 pass, 0 fail, 11 files, 849 expect() calls); mutation job success (A 1, B 3, C 2, D 1, E 6; all detected); base-proof job failed only because ci.yml still expected 12 pass and 27 fail and an older title list; its log shows 9 pass and 24 fail.
 
 Not deployed. Pre-deploy steps: `docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md`, section 4.
 
