@@ -64,11 +64,11 @@ jobs:
           bun-version: "1.3.14"
       - name: Copy the new test file onto the base commit
         run: cp head/test/credit-order-claim-dead-rows.test.js base/test/
-      # The job is green only when the split is exactly 8 pass and 27 fail (35 tests) and the passing titles are exactly the list in tools/base-proof-pass.txt.
-      # On a11a5ec, 27 titles fail (including the step-3 and sweep titles) and 8 pass. Any other split fails the job.
-      - name: Run each test alone on the base commit (expects 8 pass, 27 fail, and the listed passing titles)
+      # The job is green only when the split is exactly 11 pass and 26 fail (37 tests) and the passing titles are exactly the list in tools/base-proof-pass.txt.
+      # On a11a5ec, 26 titles fail (including the step-3 and sweep titles) and 11 pass. Any other split fails the job.
+      - name: Run each test alone on the base commit (expects 11 pass, 26 fail, and the listed passing titles)
         working-directory: base
-        run: bash ../head/tools/base-proof.sh test/credit-order-claim-dead-rows.test.js 8 27 ../head/tools/base-proof-pass.txt
+        run: bash ../head/tools/base-proof.sh test/credit-order-claim-dead-rows.test.js 11 26 ../head/tools/base-proof-pass.txt
 
   mutation:
     if: github.event_name == 'workflow_dispatch' && inputs.mutation
