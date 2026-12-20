@@ -42,7 +42,8 @@ Behaviour changes (complete list):
 
 Not changed: the webhook, the credit-verify answer, the refund and dispute rule (`functions/_mnp.js` `deliverCredit`), the 503 `credit_push_dead` status and alert (the body gains `dead_rows`, item 8).
 
-Tests: `test/credit-order-claim-dead-rows.test.js` (31 tests). CI runs `bun test test/` on push and pull request; the counts and run IDs for the current head are in the pull request description.
+Tests: `test/credit-order-claim-dead-rows.test.js` (31 tests). CI runs `bun test test/` on push and pull request.
+Checked on commit 85f6642 (the last code commit): push run 50627155524 and pull request run 50627160986 succeeded. Manual run 50627193555 (base_proof and mutation) gave: test 169 pass, 0 fail, 11 files, 828 expect() calls; base proof 8 pass, 23 fail (matches the expected split); mutations A 2 failing, B 4, C 2, D 1 (all detected). The run IDs for the final head are in the pull request description.
 
 Not deployed. Pre-deploy steps: `docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md`, section 7.
 
