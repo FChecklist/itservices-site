@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Project: IT_SERVICES
+# Version: 0.3.3
+# Change ID: CHG-ITS-20261220-W3W4
+# Date: 2026-12-20
+# Purpose: the base proof. Runs each test of one test file ALONE (bun test -t "<title>") and counts how many pass and fail.
+#   Why one at a time: on a commit without the 0.3.3 timeout, one test never ends, and that stops a whole-file run.
+# Usage (from the repository root that holds the code under test): bash tools/base-proof.sh <path to test file>
+set -u
+F="$1"
+titles=$(grep -oE '^\s*test\("([^"\\]|\\.)*"' "$F" | sed -E 's/^\s*test\("//; s/"$//')
+pass=0; fail=0
+while IFS= read -r t; do
+  [ -z "$t" ] && continue
+  # escape regex characters so the title is matched literally
+  esc=$(printf '%s' "$t" | sed -E 's/[][\\.*^$+?(){}|/]/\\&/g')
+  out=$(timeout 60 bun test --timeout 30000 -t "$esc" "$F" 2>&1)
+  p=$(printf '%s\n' "$out" | grep -E '^ *[0-9]+ pass$' | tr -d ' ' | sed 's/pass//')
+  f=$(printf '%s\n' "$out" | grep -E '^ *[0-9]+ fail$' | tr -d ' ' | sed 's/fail//')
+  if [ "$p" = "1" ] && [ "$f" = "0" ]; then r=PASS; pass=$((pass+1)); else r=FAIL; fail=$((fail+1)); fi
+  echo "$r  $t"
+done <<< "$titles"
+echo "BASE-PROOF TOTAL: $((pass+fail)) tests, $pass pass, $fail fail"
