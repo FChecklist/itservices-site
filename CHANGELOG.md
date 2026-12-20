@@ -23,7 +23,7 @@ Not changed: game orders (`/api/pay/order`) except the product refusal above, th
 
 Not deployed. Owner pre-deploy checklist: (1) run the duplicate finder, it must return no rows; (2) run the stuck-claim finder; (3) apply migration 0016; (4) deploy 0.3.3; (5) verify the status route with the key and a repeat order. Full steps in docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md, section 4.
 
-Tests: `test/credit-order-claim-dead-rows.test.js` (new, 27 tests). Full suite on this version: 165 pass, 0 fail, 11 files. Against master a11a5ec, run one test at a time: 8 pass, 19 fail. Removing the claim-ownership check makes 2 tests fail. Counts are re-checked in the pull request.
+Tests: `test/credit-order-claim-dead-rows.test.js` (new, 27 tests). GitHub Actions run 50613172379 (push, head da81972): full suite `bun test test/` = 165 pass, 0 fail, 11 files, 809 expect() calls. Manual run 50613324480 (same head): base proof against master a11a5ec, each test run alone = 8 pass, 19 fail of 27; mutation checks: removing the claim-ownership check fails 2 tests, disabling the stale-claim takeover fails 3, removing the Razorpay timer fails 1. A local run on the same code earlier also gave 165 pass, 0 fail, 11 files (808 expect() calls; the CI count is 809).
 
 ## 0.3.2 - 18 Dec 2026 (PAY-FIX-1, finding C2: who calls the credit outbox run; comment and docs only, NOT deployed; second audit fix: comment corrected)
 In plain words: a captured payment is credited only when this route is called. The route had no caller in this repository. This version does not change the route. It says who calls it now.

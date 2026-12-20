@@ -79,6 +79,12 @@ For each row: look up the payment_ref in Moneypenny. Then search the Razorpay da
 6. Verify the repeat rule only with a payment_ref that is a test value and never a real customer's. Each live `credit-order` call that succeeds creates a real, unpaid Razorpay order. Two calls with the same payment_ref should return the same `orderId`, the second marked `repeat: true`.
 7. Record the deploy in the registry (VERSIONS.csv, version-history.csv, releases.csv) and in the database `app_versions` table, after the owner has approved the pull request.
 
+## 4a. How the tests run
+
+- GitHub Actions workflow `.github/workflows/ci.yml` runs the full suite (`bun test test/`, Bun 1.3.14) on every push and pull request, on a clean Ubuntu runner.
+- A manual run (workflow_dispatch) can also run the base proof (`tools/base-proof.sh`: the new test file run one test at a time against master a11a5ec) and the mutation checks (`tools/mutation-check.sh`: three deliberate breaks of `credit-order.js`, each must make a test fail).
+- The workflow uses no secrets and only reads the repository. It deploys nothing.
+
 ## 5. Residual limits (what this does not prove or fix)
 
 - Not tested against live Razorpay or live Moneypenny. The tests use stand-ins (`test/credit-order-claim-dead-rows.test.js`).
