@@ -104,7 +104,7 @@ describe("W3: one Razorpay order per credit payment_ref", () => {
     expect(orders.length).toBe(1);
     expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE status='claiming'").n).toBe(0);
   });
-  test("a finished order has no claim left, and the placeholder never looks like a Razorpay order id", async () => {
+  test("after a successful call, no claim_ row remains and the recorded id starts with order_", async () => {
     await order();
     expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE rzp_order_id LIKE 'claim\\_%' ESCAPE '\\'").n).toBe(0);
     expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE rzp_order_id NOT LIKE 'order\\_%' ESCAPE '\\'").n).toBe(0);
@@ -164,7 +164,7 @@ describe("W3: one Razorpay order per credit payment_ref", () => {
     expect((await order()).status).toBe(200);
     expect(orders.length).toBe(1);
   });
-  test("the database fails after Razorpay opened the order: 502, the row stays a claim, and after 2 minutes a repeat takes it over (the stated limit: a second order)", async () => {
+  test("the database fails after Razorpay opened the order: 502, the row stays a claim, and a repeat call after 2 minutes takes it over (a second order)", async () => {
     const real = env.DB;
     let failStep3 = true;
     env.DB = { batch: real.batch, prepare: (s) => { if (failStep3 && s.startsWith("UPDATE pay_order SET rzp_order_id=?, status='created'")) return { bind: () => ({ run: async () => { throw new Error("database unavailable"); } }) }; return real.prepare(s); } };
@@ -355,7 +355,7 @@ describe("audit PAY3-B3: a stalled reply body, a failed claim DELETE, and a game
     expect(again.status).toBe(200);
     expect(orders.length).toBe(1);
   });
-  test("a failed claim DELETE still answers 502; the claim stays and the 2-minute takeover is the backstop", async () => {
+  test("a failed claim DELETE still answers 502; the claim stays until a repeat call after 2 minutes takes it over", async () => {
     const real = env.DB;
     env.DB = { batch: real.batch, prepare: (s) => { if (s.startsWith("DELETE FROM pay_order")) return { bind: () => ({ run: async () => { throw new Error("database unavailable"); } }) }; return real.prepare(s); } };
     failOrders = true;
@@ -374,5 +374,20 @@ describe("audit PAY3-B3: a stalled reply body, a failed claim DELETE, and a game
     expect(r.status).toBe(200);
     expect(await r.json()).toMatchObject({ orderId: "order_G1" });
     expect(orders.length).toBe(1);
+  });
+});
+
+describe("deploy window: the 0.3.3 code WITHOUT migration 0016 loses no recorded order", () => {
+  test("with the unique index absent, two concurrent calls each record their own order: two ids returned, both rows recorded, none left as a claim", async () => {
+    d.raw.exec("DROP INDEX pay_order_credit_ref_uq");
+    orderDelayMs = 30;
+    const [a, b] = await Promise.all([order(), order()]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    const ids = [(await a.json()).orderId, (await b.json()).orderId];
+    expect(new Set(ids).size).toBe(2);
+    expect(rows("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_AAA' ORDER BY rzp_order_id").map((r) => r.rzp_order_id)).toEqual([...ids].sort());
+    expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE status='claiming'").n).toBe(0);
+    expect(orders.length).toBe(2);
   });
 });

@@ -25,6 +25,7 @@ export async function onRequestPost({ request, env }) {
   // 0.3.3 (CHG-ITS-20261220-W3W4): credit orders must go through /api/pay/credit-order, which claims the payment_ref and is covered by the
   // unique index (migration 0016). A moneypenny_credits row written here would be inside that index, and a second insert with the same payment_ref
   // would be silently ignored (INSERT OR IGNORE) while its Razorpay order went unrecorded. So this route refuses the product instead.
+  // UNCHECKED here: whether any caller (Moneypenny) still sends this product to this route. Nothing in this repository shows it.
   if (product === "moneypenny_credits") return json({ error: "this product is not sold through this route" }, 400);
   const user = b.user ? String(b.user).slice(0, 80) : "";
   // extra_notes: the website may add its own details (Razorpay allows 15 notes in all) that travel with the order; the ledger keys below always win

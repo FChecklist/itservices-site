@@ -1,15 +1,14 @@
 -- Migration 0016 | Project IT_SERVICES | Version 0.3.3 | Change ID CHG-ITS-20261220-W3W4 | Date 2026-12-20
--- Purpose (W3, audit F-045 / M10): the database refuses a second credit row for the same site and payment_ref.
--- Mechanism: migration 0003 already has a NON-unique index on (site, site_payment_ref), so before this file both rows of a race would be inserted.
--- With this unique index in place, the second insert of the same payment_ref is refused (the code uses INSERT OR IGNORE and reads the
--- insert's change count, so a refused insert is detected). The refusal is what stops the second claim.
--- This does not stop a second Razorpay order after an ambiguous Razorpay error or a stale-claim takeover (see CHANGELOG 0.3.3 and the docs).
+-- Purpose (W3, audit F-045 / M10): a unique index so that the database refuses a second CREDIT row for the same site and payment_ref.
+-- Mechanism: migration 0003 already has a NON-unique index on (site, site_payment_ref). Without this file, two rows for one payment_ref are both stored.
+-- With this unique index, the second INSERT throws "UNIQUE constraint failed" and credit-order.js treats that as "another call holds the claim".
 --
--- !! BEFORE APPLYING ON LIVE !!  If duplicate rows ALREADY EXIST live, the CREATE UNIQUE INDEX below FAILS and the migration stops.
--- Run the read-only duplicate finder first (docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md, section 2). If it returns any row, the owner decides
--- which order stays before this file is applied. Do not apply this file while that list is not empty.
+-- DEPLOY ORDER (safe order, docs section 4): deploy the 0.3.3 code FIRST, then apply this file. Never apply this file while the 0.3.2 code is live:
+-- the 0.3.2 code uses INSERT OR IGNORE after Razorpay, so a refused second row is dropped silently, and its order id goes to the payer unrecorded.
 --
--- Scope: the index covers ONLY credit orders (product 'moneypenny_credits'). Game orders from functions/api/pay/order.js may reuse a
--- payment_ref on purpose, and a full index on (site, site_payment_ref) would silently refuse their second row.
+-- !! BEFORE APPLYING !! If duplicate credit rows exist, the CREATE UNIQUE INDEX below FAILS and the migration stops.
+-- Run the read-only duplicate finder first: docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md, section 5. If it returns any row, the owner decides which order stays.
+--
+-- Scope: the index covers ONLY credit rows (product 'moneypenny_credits'). Game orders from functions/api/pay/order.js may reuse a payment_ref on purpose.
 -- Safe to run once. IF NOT EXISTS makes a second run harmless.
 CREATE UNIQUE INDEX IF NOT EXISTS pay_order_credit_ref_uq ON pay_order (site, site_payment_ref) WHERE product = 'moneypenny_credits';

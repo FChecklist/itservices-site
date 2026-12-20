@@ -6,6 +6,7 @@
 # Purpose: the base proof. Runs each test of one test file ALONE (bun test -t "<title>") and counts passes and fails.
 #   Why one at a time: on a commit without the 0.3.3 timeout, one test never ends, and that stops a whole-file run.
 #   The script EXITS 1 unless the counts equal the expected counts given on the command line, so a green job means the expected split was seen.
+#   Titles are matched as substrings (bun test -t). The 31 titles of the 0.3.3 file were checked: none is a substring of another.
 # Usage (from the checkout that holds the code under test):
 #   bash tools/base-proof.sh <test file> <expected pass> <expected fail>
 set -u

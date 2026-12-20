@@ -9,13 +9,13 @@
 import { json, same } from "../../_lib.js";
 import { runCreditOutbox } from "../../_mnp.js";
 // POST /api/pay/credit-outbox-run   header x-reconcile-key: <RECONCILE_KEY>
-// Who calls it (PAY-FIX-1, 18 Dec 2026): Moneypenny's Worker, on its 5-minute cron (moneypenny src/scheduled.js callItsCreditSweep).
-// That cron exists only once moneypenny PR #20 is merged and deployed; until then nothing in this repository calls this route.
+// Who calls it: the 0.3.2 notes (CHANGELOG 0.3.2) say Moneypenny's Worker calls it on a 5-minute cron. NOT VERIFIED in this repository.
+// Nothing in this repository calls this route (no cron or trigger in wrangler.toml).
 // That Worker must hold the SAME RECONCILE_KEY value as this site (a secret, set by the owner; the value is never written in code).
 // An older 30-minute scheduler, if one exists, may also call it (UNVERIFIED: no scheduler is set up in this repository).
-// Calling it twice: a second call finds nothing new to send from this route's own rows (Moneypenny's handling of a repeat is not verified here).
+// A second call retries every pending row that is due (next_ms <= now; _mnp.js runCreditOutbox). Moneypenny's handling of a repeat is not verified here.
 // Tells Moneypenny about captured credit payments it has not been told about yet (a webhook that never came, or Moneypenny was down).
-// Counts only in the answer; no e-mail leaves this route.
+// This route sends no e-mail. Its push to Moneypenny (_mnp.js deliverCredit) carries the payer e-mail stored on the order.
 //   ?requeue=1  gives every dead row a fresh start (after a person fixed the key, the clock or Moneypenny).
 // ALERT: when any row is dead, the answer is HTTP 503 with alert "credit_push_dead". This route sends no e-mail itself, and nothing in this
 // repository e-mails or messages anyone for a dead row. The 0.3.2 CHANGELOG entry says the Moneypenny cron writes the answer to a log; that is not
