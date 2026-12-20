@@ -10,7 +10,7 @@ import { json, same } from "../../_lib.js";
 import { runCreditOutbox } from "../../_mnp.js";
 // POST /api/pay/credit-outbox-run   header x-reconcile-key: <RECONCILE_KEY>
 // Who calls it: the 0.3.2 notes (CHANGELOG 0.3.2) say Moneypenny's Worker calls it on a 5-minute cron. NOT VERIFIED in this repository.
-// Nothing in this repository calls this route (no cron or trigger in wrangler.toml).
+// No code or schedule in this repository calls this route (no cron or trigger in wrangler.toml). docs/REFUNDS.md:20 is a manual instruction to POST to it.
 // That Worker must hold the SAME RECONCILE_KEY value as this site (a secret, set by the owner; the value is never written in code).
 // An older 30-minute scheduler, if one exists, may also call it (UNVERIFIED: no scheduler is set up in this repository).
 // Each call files at most 25 missing payments and sends at most 25 due pending rows (next_ms <= now). Each filed row is sent at once, so one call can make up to

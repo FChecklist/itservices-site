@@ -467,7 +467,7 @@ describe("W4: the sweep's filing rule, and payments whose filing throws", () => 
     expect(rows("SELECT rzp_payment_id FROM credit_outbox").map((r) => r.rzp_payment_id)).toEqual(["pay_GAMEW"]);
     expect(mnp.calls.length).toBe(1);
   });
-  test("a credit order with an empty e-mail is not selected by the sweep and not filed", async () => {
+  test("a credit order with an empty e-mail is not filed", async () => {
     d.raw.query("INSERT INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,currency,amount_minor,status,created_ms,payer_email) VALUES('order_EMPTY',?,'sales','moneypenny_credits','credits_3400','ord_EM','INR',239900,'created',1,'')").run(MNP_HOST);
     payIns().run("pay_EMPTY", "order_EMPTY", MNP_HOST, "paid", 239900, "INR", 2, 2);
     const res = await (await run()).json();
