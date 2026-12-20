@@ -1,11 +1,12 @@
-a repeat after the first call returns the same order, marked repeat, and makes no second Razorpay order
-the answer for a valid new order keeps its shape: ok, txn_id, keyId, orderId, amount_minor, currency
 a Razorpay failure removes the claim: the payer gets an error, no row is left, and a retry makes one order
-after a successful call, no claim_ row remains and the recorded id starts with order_
-a claim with a different amount is refused with 409 at once, while it is still being set up
-a repeat with a different amount under the same payment_ref is still refused with 409 (also for a recorded order)
-the index covers credit orders only: game orders may reuse a payment_ref, as before
-order.js still opens an ordinary game order (nothing else changed)
 a captured game order on the Moneypenny host with a payer e-mail is filed by the sweep, as before this change
 a captured game order on the Moneypenny host with a payer e-mail is filed by the webhook, as before this change
+a claim with a different amount is refused with 409 at once, while it is still being set up
 a credit order with an empty e-mail is not filed
+a repeat after the first call returns the same order, marked repeat, and makes no second Razorpay order
+a repeat with a different amount under the same payment_ref is still refused with 409 (also for a recorded order)
+after a successful call, no claim_ row remains and the recorded id starts with order_
+order.js still opens an ordinary game order (nothing else changed)
+the answer for a valid new order keeps its shape: ok, txn_id, keyId, orderId, amount_minor, currency
+the index covers credit orders only: game orders may reuse a payment_ref, as before
+unpaused (switch not set to 1) opens the order as before

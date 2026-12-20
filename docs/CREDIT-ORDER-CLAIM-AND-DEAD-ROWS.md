@@ -180,10 +180,10 @@ Required, in this order. The forward order in section 4c is the full procedure; 
 ## 8. How the tests run
 
 - `.github/workflows/ci.yml` runs `bun test test/` (Bun 1.3.14) on every push and pull request, job `test`.
-- Manual run with `base_proof`: `tools/base-proof.sh` runs each of the {{N_TESTS}} tests alone against the base commit a11a5ec and exits 1 unless the split is {{N_PASS}} pass and {{N_FAIL}} fail and the passing titles are exactly those in `tools/base-proof-pass.txt`. The test file is new in 0.3.3, so every title is new to the base: {{N_FAIL}} titles fail on a11a5ec (including the step-3 and the sweep titles), and the {{N_PASS}} that pass are the titles in that file.
+- Manual run with `base_proof`: `tools/base-proof.sh` runs each of the 39 tests alone against the base commit a11a5ec and exits 1 unless the split is 12 pass and 27 fail and the passing titles are exactly those in `tools/base-proof-pass.txt`. The test file is new in 0.3.3, so every title is new to the base: 27 titles fail on a11a5ec (including the step-3 and the sweep titles), and the 12 that pass are the titles in that file.
 - Manual run with `mutation`: `tools/mutation-check.sh` runs the four mutations in section 3 and exits 1 unless each one makes a test fail. It refuses to run on a dirty tree (tracked or untracked files).
 - The workflow reads the repository and uses no secrets.
-- CHANGELOG.md 0.3.3 gives the counts and run IDs for code commit {{C1}}. The pull request description gives them for the final head.
+- CHANGELOG.md 0.3.3 gives the counts and run IDs for code commit c0bedbcf60c1870ffcef1206b9db904a438ada12. The pull request description gives them for the final head.
 
 ## 9. Stranded payments and paid duplicates (finder and options)
 
