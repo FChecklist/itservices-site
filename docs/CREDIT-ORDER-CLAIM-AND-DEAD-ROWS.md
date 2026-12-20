@@ -8,7 +8,7 @@ Covers registry items W3 (order race, audit F-045 / M10) and W4 (dead-row signal
 
 - **Concurrent calls share one order, while the first call is running.** `/api/pay/credit-order` claims the payment_ref in the database before it asks Razorpay. A second call that arrives during the first call waits for it and gets the same order. The wait is about 5 seconds. **If the first call is slower than about 5 seconds, the second call gets HTTP 409 "still being set up"** (it does not get an order, and it opens none). This is a stated limit, not a bug to fix silently.
 - **A database rule backs this up.** Migration `0016_credit_order_claim_unique.sql` adds a unique index on (site, site_payment_ref) for credit orders only.
-- **A stuck claim does not block the payer for ever.** A claim older than 2 minutes (its call died) is taken over by the next repeat call, which then opens a new order.
+- **A stuck claim is taken over by a repeat call once it is 2 minutes old.** The repeat call then opens a new order. The 2 minutes is not a guarantee that the first call has ended: the database calls in this path have no time limit (see section 5).
 - **Razorpay calls give up after 8 seconds** (owner may set `CREDIT_ORDER_TIMEOUT_MS`). A timeout is treated like a refusal: the claim is removed and the payer gets a 502.
 - **Dead credit rows are listed for the owner.** `/api/pay/credit-outbox-run` answers with `dead_rows` (at most 20). The read-only route `GET /api/pay/credit-outbox-status` gives counts by status and the same list.
 
@@ -35,7 +35,7 @@ These cases are covered by tests that name them (`test/credit-order-claim-dead-r
 
 ### Not a push alert
 
-**No push alert exists.** Nothing e-mails, texts or messages the owner when a credit row goes dead. The run route's HTTP 503 and the `dead_rows` list are read only by whoever calls them or reads their log. The owner sees a dead row only by reading the Moneypenny Worker log or by calling the status route.
+**This repository sends no push alert.** Nothing in this repository e-mails, texts or messages anyone when a credit row goes dead. The run route's HTTP 503 and its `dead_rows` list are returned to whoever calls the route. The status route returns the same list when called with the reconcile key. Whether the Moneypenny Worker that calls the run route writes its answer to a log or sends a notice is not verified from this repository.
 
 ## 2. Read-only duplicate finder (run this first on live)
 
@@ -67,7 +67,7 @@ ORDER BY created_ms;
 -- END stuck-claims
 ```
 
-For each row: look up the payment_ref in Moneypenny and in the Razorpay dashboard (orders created for that receipt). If Razorpay shows an order that is not recorded here, it is stray. Record the decision in the registry. Do not delete rows by hand without checking the Razorpay side first.
+For each row: look up the payment_ref in Moneypenny. Then search the Razorpay dashboard for an order whose receipt is that payment_ref (the code sends `receipt = payment_ref`, cut to 40 characters). If Razorpay shows an order that is not recorded here, it is stray. Record the decision in the registry. Do not delete rows by hand without checking the Razorpay side first.
 
 ## 4. Owner pre-deploy checklist (none of this has been done)
 
@@ -85,7 +85,8 @@ For each row: look up the payment_ref in Moneypenny and in the Razorpay dashboar
 - A second Razorpay order is possible after an ambiguous Razorpay error (lost or timed-out reply) and after a stale claim is taken over. See section 1, LIMIT.
 - A stray order's status at Razorpay (whether it can still be paid) is unverified until live.
 - Credit rows that reached 'dead' before this version still need a person to decide (requeue or leave). No new automatic action was added.
-- No console screen shows the dead count. The status route is the only signal.
+- No console screen shows the dead count. In this repository the status route is the only way to see it.
 - Payments captured on an order whose id never reached `pay_order` are filed but not credited, with no alert (audit m6, unverified).
-- **Retention, once switched on, would delete stuck claims.** `functions/_retention.js` deletes unpaid orders (`status<>'paid'`) older than 30 days, and a stuck claim is one of them. The job is NOT switched on (it is a dry run unless `RETENTION_LIVE` is set and apply=1). Before switching it on, decide what happens to a stuck claim that still has a Razorpay order. This is a stated limit for the owner.
-- **Product value:** `/api/pay/order` now refuses `product = moneypenny_credits` (HTTP 400, no Razorpay call). Without this, a credit row written there would sit outside the unique index and could be duplicated. Tested in `test/credit-order-claim-dead-rows.test.js`.
+- **Retention, once switched on, would delete stuck claims.** `functions/_retention.js` deletes orders that are not `paid`, are older than 30 days, and have NO payment row (`rzp_order_id NOT IN (SELECT rzp_order_id FROM payment ...)`). A stuck claim has no payment row, so it matches. A Razorpay order that may exist for it would then have no record here. The job is NOT switched on (it is a dry run unless apply=1 and the secret `RETENTION_LIVE` is "1"). Decide how to handle stuck claims before switching it on.
+- **Product value:** `/api/pay/order` refuses `product = moneypenny_credits` (HTTP 400, no Razorpay call). A credit row written there would be inside the unique index, and a second insert with the same payment_ref would be silently ignored (`INSERT OR IGNORE`), leaving its Razorpay order unrecorded. Tested in `test/credit-order-claim-dead-rows.test.js`.
+- **Database calls have no time limit** in the claim path (the claim insert, the prior SELECT, the step-3 UPDATE). Only the Razorpay call is limited (8 seconds). So a first call can still be running after the 2-minute takeover age. Its Razorpay order, if created, then stays unrecorded. This is a stated limit.

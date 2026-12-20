@@ -17,11 +17,11 @@ import { runCreditOutbox } from "../../_mnp.js";
 // Tells Moneypenny about captured credit payments it has not been told about yet (a webhook that never came, or Moneypenny was down).
 // Counts only in the answer; no e-mail leaves this route.
 //   ?requeue=1  gives every dead row a fresh start (after a person fixed the key, the clock or Moneypenny).
-// ALERT: when any row is dead, the answer is HTTP 503 with alert "credit_push_dead". This route sends no e-mail itself. The Moneypenny cron
-// writes the answer (status, dead_total) to its Worker log and does not e-mail anyone either, so no owner notice exists yet: the owner sees a
-// dead row only by reading that log or by calling this route. It stays 503 until the rows are sent or dealt with.
-// NO PUSH ALERT EXISTS (0.3.3): nothing e-mails or messages the owner. The answer's dead_rows (at most 20: rzp_payment_id, mp_order_id, last_error,
-// attempts, created_ms, amount_minor, currency; never a payer e-mail) is the list to read.
+// ALERT: when any row is dead, the answer is HTTP 503 with alert "credit_push_dead". This route sends no e-mail itself. This repository sends no
+// e-mail or message for a dead row. Whether the Moneypenny Worker that calls this route writes the answer to a log or sends a notice is NOT verified
+// from this repository. The answer stays 503 until the rows are sent or dealt with.
+// The answer's dead_rows (at most 20: rzp_payment_id, mp_order_id, last_error, attempts, created_ms, amount_minor, currency; never a payer e-mail)
+// is the list to read.
 // The read-only status route GET /api/pay/credit-outbox-status (same key check) gives the counts and the same list without running a sweep.
 export async function onRequestPost({ request, env }) {
   if (!env.RECONCILE_KEY || !same(request.headers.get("x-reconcile-key") ?? "", env.RECONCILE_KEY)) return new Response("Not found", { status: 404 });

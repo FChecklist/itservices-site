@@ -150,8 +150,11 @@ describe("W3: one Razorpay order per credit payment_ref", () => {
   test("a Razorpay call that never answers gives up after the timeout: 502, the claim is removed, and a retry works", async () => {
     env.CREDIT_ORDER_TIMEOUT_MS = "50";
     hangOrders = true;
+    // The test's own bound: if the timeout were removed, the hung call would never end, and bun's per-test timeout does not
+    // stop it. So the test races the call against a 3-second timer and FAILS at once (not hangs) when the timer loses.
     const t0 = Date.now();
-    const r = await order();
+    const r = await Promise.race([order(), new Promise((res) => setTimeout(() => res("NO ANSWER within 3 seconds"), 3000))]);
+    expect(typeof r).not.toBe("string");
     expect(r.status).toBe(502);
     expect(Date.now() - t0).toBeLessThan(3000);
     expect(rows("SELECT * FROM pay_order WHERE site_payment_ref='ord_AAA'").length).toBe(0);

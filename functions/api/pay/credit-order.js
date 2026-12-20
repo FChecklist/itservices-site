@@ -30,8 +30,11 @@ function listOf(v, def) {
 }
 const packsOf = (env, cur) => (cur === "USD" ? listOf(env.CREDIT_PACKS_USD, DEFAULT_PACKS_USD) : listOf(env.CREDIT_PACKS, DEFAULT_PACKS));
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,24}$/;
-// A claim older than this is treated as abandoned (its call died) and may be taken over by a repeat call.
-// WHY 2 minutes: the Razorpay call below gives up after 8 seconds, so a live first call has always finished well before this age.
+// A claim older than this may be taken over by a repeat call: the call that made it is presumed dead.
+// WHY 2 minutes, and what is NOT guaranteed: the Razorpay call is limited to 8 seconds, but the database calls in this path (the claim insert,
+// the prior SELECT, the step-3 UPDATE) have NO time limit. So a first call that is still alive can, in principle, still be running after 2 minutes.
+// Then a takeover runs alongside it. The step-3 check then makes that first call stop without recording over the new claim, but if Razorpay
+// created its order, that order stays unrecorded. This is a stated limit (CHANGELOG 0.3.3, docs section 5).
 const CLAIM_STALE_MS = 120_000;
 // How long a Razorpay call may take. WHY: without a limit a hung call never ends, and its claim is never released.
 // The owner may override it with CREDIT_ORDER_TIMEOUT_MS (milliseconds); tests use a short value.
@@ -65,7 +68,7 @@ export async function onRequestPost({ request, env }) {
   // order id. The unique index (migration 0016) refuses a second claim, so only one call can own the claim.
   // WHY the placeholder: pay_order's order id is the primary key and must be filled, but Razorpay has not given us an id yet.
   // The placeholder starts with "claim_", never "order_", so no real Razorpay order id can equal it and verify (which needs "order_...") never matches it.
-  const WAIT_TRIES = 20, WAIT_MS = 250; // about 5 seconds of waiting in all, enough for one live Razorpay call
+  const WAIT_TRIES = 20, WAIT_MS = 250; // a repeat waits about 5 seconds in all; a first call still running after that makes the repeat answer 409
   let claim = null;
   for (let tries = 0; ; tries++) {
     // a repeat of the same Moneypenny order returns the same Razorpay order (this check also covers a claim made by another call)
@@ -99,7 +102,8 @@ export async function onRequestPost({ request, env }) {
   }
   // STEP 2, Razorpay. The notes and the amount are unchanged from before this version. The call gives up after rzpTimeoutMs.
   const notes = { site: site.host, stream: "sales", product: "moneypenny_credits", plan, variation: plan, payment_ref: ref, credits: String(credits), ...(gameId ? { game_id: gameId } : {}), ...(txn ? { txn_id: txn } : {}) };
-  // WHY a controller and a plain timer, not AbortSignal.timeout(): AbortSignal.timeout did not fire in the test runtime (Bun 1.3.14), so a hung call never ended.
+  // WHY an AbortController with a timer: the 8-second limit is explicit in this file, and the timer is cleared as soon as Razorpay answers.
+  // (AbortSignal.timeout() also works. An earlier test run with it did not end; that cause was not isolated, so it was not used here.)
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), rzpTimeoutMs);
   let order;

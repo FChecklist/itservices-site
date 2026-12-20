@@ -1,6 +1,9 @@
 -- Migration 0016 | Project IT_SERVICES | Version 0.3.3 | Change ID CHG-ITS-20261220-W3W4 | Date 2026-12-20
--- Purpose (W3, audit F-045 / M10): the database refuses a second credit order for the same site and payment_ref.
--- Without this, two concurrent calls to /api/pay/credit-order could each open a Razorpay order, and one of them was never recorded.
+-- Purpose (W3, audit F-045 / M10): the database refuses a second credit row for the same site and payment_ref.
+-- Mechanism: migration 0003 already has a NON-unique index on (site, site_payment_ref), so before this file both rows of a race would be inserted.
+-- With this unique index in place, the second insert of the same payment_ref is refused (the code uses INSERT OR IGNORE and reads the
+-- insert's change count, so a refused insert is detected). The refusal is what stops the second claim.
+-- This does not stop a second Razorpay order after an ambiguous Razorpay error or a stale-claim takeover (see CHANGELOG 0.3.3 and the docs).
 --
 -- !! BEFORE APPLYING ON LIVE !!  If duplicate rows ALREADY EXIST live, the CREATE UNIQUE INDEX below FAILS and the migration stops.
 -- Run the read-only duplicate finder first (docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md, section 2). If it returns any row, the owner decides

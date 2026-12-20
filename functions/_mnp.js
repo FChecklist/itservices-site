@@ -5,7 +5,8 @@
  * Date: 2026-12-20
  * Purpose (W4, audit F-046): a dead credit row (Moneypenny refused it, retries ran out, or it was refunded or disputed) is now listed
  *   for the owner: the run answer carries up to 20 dead rows, and GET /api/pay/credit-outbox-status returns the counts and the same list.
- *   No e-mail or message is sent by this file. No payer e-mail is read or returned.
+ *   No e-mail or message is sent by this file. The dead-row list omits the payer e-mail. The push path (runCreditOutbox / deliverCredit)
+ *   still reads payer_email from credit_outbox and sends it to Moneypenny in the signed request: that is the purpose of the push, not a leak.
  */
 // The push to Moneypenny (backup path for a closed browser tab): a captured payment for a Moneypenny credit order is told to Moneypenny,
 // signed with the PURCHASE key that only this service holds, once per Razorpay payment id. Moneypenny credits the lot and pays the game in one step.
@@ -84,6 +85,6 @@ export async function runCreditOutbox(env, db, now = Date.now(), limit = 25, { r
   const due = (await db.prepare("SELECT rzp_payment_id id FROM credit_outbox WHERE status='pending' AND next_ms<=? ORDER BY next_ms LIMIT ?").bind(now, limit).all()).results ?? [];
   for (const d of due) { const r = await deliverCredit(env, db, d.id, now); if (r.sent) sent++; if (r.dead) dead++; }
   const stuck = (await db.prepare("SELECT COUNT(*) n FROM credit_outbox WHERE status='dead'").first())?.n ?? 0;
-  // the owner's list of dead rows travels with the count, so the run's log shows which payments need a person (no e-mail in it)
+  // the list of dead rows is returned with the count, so the caller can see which payments need a person (it holds no payer e-mail)
   return { queued, due: due.length, sent, dead, dead_total: stuck, dead_rows: await deadRowsOf(db) };
 }

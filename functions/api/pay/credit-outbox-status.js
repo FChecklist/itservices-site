@@ -4,7 +4,7 @@
  * Change ID: CHG-ITS-20261220-W3W4
  * Date: 2026-12-20
  * Purpose (W4, audit F-046): the owner's read-only signal for dead credit rows. It returns the counts by status and the dead rows (at most 20,
- *   never a payer e-mail). It changes no row and sends no e-mail or message. NO PUSH ALERT EXISTS: someone has to call this route or read the log.
+ *   never a payer e-mail). It changes no row and sends no e-mail or message. This repository sends no push alert: someone must call this route to see the dead rows.
  */
 import { json, same } from "../../_lib.js";
 import { creditOutboxStatus } from "../../_mnp.js";
