@@ -40,7 +40,7 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,24}$/;
 // WHY 2 minutes, and what is NOT guaranteed: the Razorpay call is limited to 8 seconds, but the database calls in this path have no time limit.
 // So a first call can still be running after 2 minutes; a takeover then runs alongside it. See docs section 3.
 const CLAIM_STALE_MS = 120_000;
-// How long the Razorpay call may take (headers and reply body). WHY: without a limit a hung call never ends and its claim is never released.
+// How long the Razorpay call may take (headers and reply body). WHY: without a limit a hung call never ends, so its own catch never deletes its claim; a repeat after 2 minutes takes that claim over (see the CLAIM_STALE_MS comment above).
 // The owner may override it with CREDIT_ORDER_TIMEOUT_MS (milliseconds); tests use a short value.
 const DEFAULT_RZP_TIMEOUT_MS = 8_000;
 export async function onRequestPost({ request, env }) {

@@ -19,7 +19,8 @@ const DEAD_LIST_MAX = 20;
 const mnpReady = (env) => !!(env.MNP_BASE_URL && env.MNP_KEY_ID && env.MNP_KEY_SECRET);
 
 /** The dead rows for the owner. Only the columns named here are read. The payer's e-mail column is not selected, so it is not in the answer.
- *  last_error is selected and is not checked: it can hold Moneypenny's error code (set in deliverCredit) or 'refunded_or_disputed'. */
+ *  last_error is selected and is not checked. It holds one of: the HTTP status number, 'unreachable' (a network error), Moneypenny's
+ *  error code (at most 80 characters, set in deliverCredit), or 'refunded_or_disputed' (set in deliverCredit). */
 export async function deadRowsOf(db) {
   return (await db.prepare("SELECT rzp_payment_id, mp_order_id, last_error, attempts, created_ms, amount_minor, currency FROM credit_outbox WHERE status='dead' ORDER BY created_ms LIMIT ?").bind(DEAD_LIST_MAX).all()).results ?? [];
 }
@@ -80,9 +81,12 @@ export async function deliverCredit(env, db, paymentId, now = Date.now()) {
 export async function runCreditOutbox(env, db, now = Date.now(), limit = 25, { requeue = false } = {}) {
   // A person has fixed the cause (key, clock, Moneypenny): give every dead row a fresh start. A refunded or disputed payment goes dead again at once.
   if (requeue) await db.prepare("UPDATE credit_outbox SET status='pending', attempts=0, next_ms=?, last_error=NULL WHERE status='dead'").bind(now).run();
-  // LIMIT (stated, not fixed): this query has no ORDER BY and returns at most `limit` rows. A stranded payment (paid, no credit order; docs section 9)
-  // stays in this set on every call. If 25 or more such payments exist, this sweep may never reach the others; they are filed only by their own webhook.
-  const missing = (await db.prepare("SELECT p.rzp_payment_id id FROM payment p WHERE p.site=? AND p.status='paid' AND NOT EXISTS (SELECT 1 FROM credit_outbox c WHERE c.rzp_payment_id=p.rzp_payment_id) LIMIT ?").bind(MNP_HOST, limit).all()).results ?? [];
+  // The sweep is the only path that files a paid payment whose webhook never reached this code (queueCredit is called only by the webhook
+  // handler and by this sweep). So it selects only payments that queueCredit CAN file: a paid payment with a credit order (a pay_order row
+  // with a payer e-mail). A stranded payment (no credit order, docs section 9) is never selected, so it cannot use up the limit.
+  // Oldest first, so a backlog drains in order (test: "26 missing credit payments are all filed across two sweeps, and 25 older stranded payments are never filed").
+  // Known limit: a payment whose queueCredit keeps failing (its insert throws) is tried again on each sweep, oldest first.
+  const missing = (await db.prepare("SELECT p.rzp_payment_id id FROM payment p WHERE p.site=? AND p.status='paid' AND NOT EXISTS (SELECT 1 FROM credit_outbox c WHERE c.rzp_payment_id=p.rzp_payment_id) AND EXISTS (SELECT 1 FROM pay_order o WHERE o.rzp_order_id=p.rzp_order_id AND o.site=p.site AND o.payer_email IS NOT NULL) ORDER BY p.created_ms, p.rzp_payment_id LIMIT ?").bind(MNP_HOST, limit).all()).results ?? [];
   let queued = 0, sent = 0, dead = 0;
   for (const m of missing) { const q = await queueCredit(env, db, m.id, now); if (q.queued) queued++; if (q.sent) sent++; if (q.dead) dead++; }
   const due = (await db.prepare("SELECT rzp_payment_id id FROM credit_outbox WHERE status='pending' AND next_ms<=? ORDER BY next_ms LIMIT ?").bind(now, limit).all()).results ?? [];

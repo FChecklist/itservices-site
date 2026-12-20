@@ -3,9 +3,10 @@
 -- Mechanism: migration 0003 already has a NON-unique index on (site, site_payment_ref). Without this file, two rows for one payment_ref are both stored.
 -- With this unique index, the second INSERT throws "UNIQUE constraint failed" and credit-order.js treats that as "another call holds the claim".
 --
--- DEPLOY ORDER (safe order, docs section 4): deploy the 0.3.3 code FIRST, wait at least 2 minutes so requests on the old code can finish, then apply this file.
+-- DEPLOY ORDER (safe order, docs section 4): deploy the 0.3.3 code FIRST, wait at least 2 minutes (this reduces the risk; it is not a bound: docs section 4), run the duplicate finder again, then apply this file.
 -- Do not apply this file while code before 0.3.3 is live (the base commit a11a5ec, functions/api/pay/credit-order.js:54, uses INSERT OR IGNORE after Razorpay):
 -- a refused second row is dropped silently, and its order id goes to the payer unrecorded. The live version is unverified in this repository.
+-- D1 acceptance of this partial index is untested here: check it on a D1 copy before migrating.
 -- ROLLBACK (docs section 4): once this file is applied, do not roll back below 0.3.3. Or drop the index first: DROP INDEX IF EXISTS pay_order_credit_ref_uq;
 --
 -- !! BEFORE APPLYING !! If duplicate credit rows exist, the CREATE UNIQUE INDEX below FAILS and the migration stops.

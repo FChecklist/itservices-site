@@ -9,7 +9,7 @@
 import { json, same } from "../../_lib.js";
 import { creditOutboxStatus } from "../../_mnp.js";
 // GET /api/pay/credit-outbox-status   header x-reconcile-key: <RECONCILE_KEY>
-// Guarded exactly like POST /api/pay/credit-outbox-run: the same key, the same constant-time comparison, and the same 404 for a wrong or missing key
+// Guarded exactly like POST /api/pay/credit-outbox-run: the same key check (same(), functions/_lib.js:10), and the same 404 for a wrong or missing key
 // (the 404 hides that the route exists). Answer: { counts: {pending, sent, dead}, dead_total, dead_rows: [...] }.
 export async function onRequestGet({ request, env }) {
   // WHY the same check as the run route: a wrong or missing key must learn nothing, not even the counts.

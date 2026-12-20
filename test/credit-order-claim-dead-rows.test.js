@@ -25,6 +25,7 @@ const sign = (o, p) => createHmac("sha256", SECRET).update(`${o}|${p}`).digest("
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 const sha = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))), (x) => x.toString(16).padStart(2, "0")).join("");
 let d, env, orders, rzp, seq, mnp, failOrders, orderDelayMs, hangOrders, bodyStall, realFetch = globalThis.fetch;
+let gateNext = false, gateHold = null, gatedEntered = 0; // gateNext: hold the next Razorpay call that enters the mock; gatedEntered counts such calls
 const row = (sql, ...a) => d.raw.query(sql).get(...a);
 const rows = (sql, ...a) => d.raw.query(sql).all(...a);
 const body = (o = {}) => ({ site: MNP_HOST, payment_ref: "ord_AAA", mp_order_ref: "gp:G1:1", credits: 3400, amount_minor: 239900, currency: "INR", payer_email: "org@example.com", game_id: "G1", ...o });
@@ -40,7 +41,7 @@ const statusCall = async (key) => (await import("../functions/api/pay/credit-out
 const ALLOWED_DEAD_FIELDS = ["amount_minor", "attempts", "created_ms", "currency", "last_error", "mp_order_id", "rzp_payment_id"];
 
 beforeEach(async () => {
-  d = makeD1(); orders = []; rzp = new Map(); seq = 0; failOrders = false; orderDelayMs = 0; hangOrders = false; bodyStall = false; mnp = { calls: [], status: 200, down: false };
+  d = makeD1(); orders = []; rzp = new Map(); seq = 0; failOrders = false; orderDelayMs = 0; hangOrders = false; bodyStall = false; gateNext = false; gatedEntered = 0; mnp = { calls: [], status: 200, down: false };
   env = { DB: d.db, RAZORPAY_KEY_ID: "rzp_test_abc", RAZORPAY_KEY_SECRET: SECRET, RAZORPAY_WEBHOOK_SECRET: WH, RECONCILE_KEY: RK, MNP_BASE_URL: "https://moneypenny.example", MNP_KEY_ID: "mk_purchase", MNP_KEY_SECRET: MNP_SECRET };
   d.raw.query("UPDATE site SET key_hash=?, active=1 WHERE host=?").run(await sha("mk"), MNP_HOST);
   d.raw.query("UPDATE site SET key_hash=? WHERE host=?").run(await sha("bk"), "corporate-bingo.pages.dev");
@@ -52,6 +53,7 @@ beforeEach(async () => {
       return json(mnp.status === 200 ? { ok: true } : { ok: false, error: { code: "payer_mismatch" } }, mnp.status);
     }
     if (url.endsWith("/v1/orders") && init.method === "POST") {
+      if (gateNext) { gateNext = false; gatedEntered++; await gateHold; } // the test releases this call
       if (orderDelayMs) await new Promise((r) => setTimeout(r, orderDelayMs)); // lets two calls overlap, as they do on the live site
       // a hung Razorpay call: it only ends when the caller's timeout signal fires, as a real hung request would
       if (hangOrders) return new Promise((_, rej) => init.signal?.addEventListener("abort", () => rej(new Error("request aborted by timeout"))));
@@ -176,7 +178,7 @@ describe("W3: one Razorpay order per credit payment_ref", () => {
     d.raw.query("UPDATE pay_order SET created_ms=? WHERE site_payment_ref='ord_AAA'").run(Date.now() - 180_000);
     const again = await order();
     expect(again.status).toBe(200);
-    expect(orders.length).toBe(2); // LIMIT: the first order is stray and unpaid; this code cannot prove that
+    expect(orders.length).toBe(2); // LIMIT: the first order is not recorded in pay_order; this test does not check whether Razorpay has a payment on it
     expect(row("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_AAA'").rzp_order_id).toBe((await again.json()).orderId);
   });
   test("a first call slower than about 5 seconds gives the second call a 409 (stated limit), and still only one Razorpay order", async () => {
@@ -327,9 +329,12 @@ describe("W4: the read-only status route", () => {
 });
 
 describe("the game order route cannot write a credit row (audit PAY3-A1 item 3)", () => {
-  test("order.js refuses product moneypenny_credits before any Razorpay call, and writes no row", async () => {
+  test("order.js refuses product moneypenny_credits (also padded or in another case) before any Razorpay call, and writes no row", async () => {
     const res = await gameOrderRoute({ request: new Request("https://x/api/pay/order", { method: "POST", headers: { "x-site-key": "bk" }, body: JSON.stringify({ site: "corporate-bingo.pages.dev", product: "moneypenny_credits", plan: "credits_3400", amount_minor: 239900, currency: "INR", payment_ref: "ord_G9" }) }), env });
     expect(res.status).toBe(400);
+    // the same refusal for a padded value and another case: the check trims and lower-cases the product (order.js)
+    const padded = await gameOrderRoute({ request: new Request("https://x/api/pay/order", { method: "POST", headers: { "x-site-key": "bk" }, body: JSON.stringify({ site: "corporate-bingo.pages.dev", product: " Moneypenny_Credits ", plan: "credits_3400", amount_minor: 239900, currency: "INR", payment_ref: "ord_G9" }) }), env });
+    expect(padded.status).toBe(400);
     expect(orders.length).toBe(0);
     expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE site_payment_ref='ord_G9'").n).toBe(0);
   });
@@ -393,5 +398,54 @@ describe("deploy window: the 0.3.3 code WITHOUT migration 0016 loses no recorded
     expect(rows("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_AAA' ORDER BY rzp_order_id").map((r) => r.rzp_order_id)).toEqual([...ids].sort());
     expect(row("SELECT COUNT(*) AS n FROM pay_order WHERE status='claiming'").n).toBe(0);
     expect(orders.length).toBe(2);
+  });
+});
+
+describe("W3: a takeover while the first call waits in Razorpay: step 3 changes zero rows", () => {
+  test("the first call's step-3 UPDATE changes 0 rows: it answers 502 with no order id, and the takeover's order is the one recorded", async () => {
+    let release;
+    gateHold = new Promise((r) => { release = r; });
+    gateNext = true;
+    const first = order(); // its claim row is written, then its Razorpay call is held by the gate
+    let takeoverOrder = null;
+    try {
+      for (let i = 0; i < 400 && gatedEntered < 1; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(gatedEntered).toBe(1);
+      // make the claim stale; the repeat call takes it over and records its own order (its Razorpay call is not held)
+      d.raw.query("UPDATE pay_order SET created_ms=? WHERE site_payment_ref='ord_AAA'").run(Date.now() - 180_000);
+      const second = await order();
+      expect(second.status).toBe(200);
+      takeoverOrder = (await second.json()).orderId;
+    } finally {
+      release(); // always let the held call finish, so a failure here cannot hang the test
+    }
+    const firstRes = await first;
+    expect(firstRes.status).toBe(502);
+    const firstBody = await firstRes.json();
+    expect(firstBody.orderId).toBeUndefined();
+    expect(row("SELECT rzp_order_id FROM pay_order WHERE site_payment_ref='ord_AAA'").rzp_order_id).toBe(takeoverOrder);
+    expect(orders.length).toBe(2);
+  });
+});
+
+describe("W4: the sweep files missing credit payments oldest first; stranded payments do not use its limit", () => {
+  test("26 missing credit payments are all filed across two sweeps, and 25 older stranded payments are never filed", async () => {
+    const pay = d.raw.query("INSERT INTO payment(rzp_payment_id,rzp_order_id,site,status,amount_minor,currency,created_ms,updated_ms) VALUES(?,?,?,?,?,?,?,?)");
+    // 25 stranded payments: paid, with NO credit order. They are the oldest rows in the table.
+    for (let i = 0; i < 25; i++) pay.run(`pay_S${i}`, `order_S${i}`, MNP_HOST, "paid", 239900, "INR", 1 + i, 1 + i);
+    // 26 missing credit payments: each has a credit order, and no webhook ran, so no credit_outbox row exists.
+    for (let i = 0; i < 26; i++) {
+      const { orderId } = await (await order(body({ payment_ref: `ord_M${i}` }))).json();
+      pay.run(`pay_M${i}`, orderId, MNP_HOST, "paid", 239900, "INR", 1000 + i, 1000 + i);
+    }
+    const filed = () => rows("SELECT rzp_payment_id FROM credit_outbox").map((r) => r.rzp_payment_id);
+    await run(); // first sweep: at most 25 rows
+    expect(filed().length).toBe(25);
+    expect(filed()).toContain("pay_M0");
+    await run(); // second sweep: the 26th row
+    const all = filed();
+    expect(all.length).toBe(26);
+    for (let i = 0; i < 26; i++) expect(all).toContain(`pay_M${i}`);
+    expect(all.some((id) => id.startsWith("pay_S"))).toBe(false);
   });
 });

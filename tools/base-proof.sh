@@ -7,7 +7,7 @@
 #   Why one at a time: each title's pass or fail is counted on its own. On the base commit the two timeout tests end with FAIL (the test's own
 #   3-second race), and every title reaches a result (CI job 156199043661).
 #   The script EXITS 1 unless the counts equal the expected counts given on the command line, so a green job means the expected split was seen.
-#   Titles are matched as substrings (bun test -t). The 31 titles of the 0.3.3 file were checked: none is a substring of another.
+#   Titles are matched as substrings (bun test -t). The 33 titles of the 0.3.3 file were checked (no title is a substring of another).
 # Usage (from the checkout that holds the code under test):
 #   bash tools/base-proof.sh <test file> <expected pass> <expected fail>
 set -u

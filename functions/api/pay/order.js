@@ -26,7 +26,8 @@ export async function onRequestPost({ request, env }) {
   // unique index (migration 0016). A moneypenny_credits row written here would be inside that index, and a second insert with the same payment_ref
   // would be silently ignored (INSERT OR IGNORE) while its Razorpay order went unrecorded. So this route refuses the product instead.
   // UNCHECKED here: whether any caller (Moneypenny) still sends this product to this route. Nothing in this repository shows it.
-  if (product === "moneypenny_credits") return json({ error: "this product is not sold through this route" }, 400);
+  // trimmed and lower-cased before the check, so a padded or differently cased value is refused too (test: "order.js refuses product moneypenny_credits (also padded or in another case)")
+  if (product.trim().toLowerCase() === "moneypenny_credits") return json({ error: "this product is not sold through this route" }, 400);
   const user = b.user ? String(b.user).slice(0, 80) : "";
   // extra_notes: the website may add its own details (Razorpay allows 15 notes in all) that travel with the order; the ledger keys below always win
   const extra = {};
