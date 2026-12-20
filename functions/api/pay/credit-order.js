@@ -43,7 +43,12 @@ const CLAIM_STALE_MS = 120_000;
 // How long the Razorpay call may take (headers and reply body). WHY: without a limit a hung call never ends, so its own catch never deletes its claim; a repeat after 2 minutes takes that claim over (see the CLAIM_STALE_MS comment above).
 // The owner may override it with CREDIT_ORDER_TIMEOUT_MS (milliseconds); tests use a short value.
 const DEFAULT_RZP_TIMEOUT_MS = 8_000;
+// KILL SWITCH (env CREDIT_ORDER_PAUSED, value "1"; the variable name only is written in code and docs). When set, this route answers
+// 503 before it reads the body, the database or Razorpay: it creates no claim and deletes no row. Its purpose is the runbook in docs section 4:
+// it stops new credit orders while the index is dropped or migration 0016 is applied. It exists only in 0.3.3: old code has no such check.
+// What the payer sees: the credit purchase is unavailable (HTTP 503, body {"error":"paused"}).
 export async function onRequestPost({ request, env }) {
+  if (env.CREDIT_ORDER_PAUSED === "1") return json({ error: "paused" }, 503);
   const b = await readJson(request);
   if (!b) return json({ error: "bad request" }, 400);
   const site = await authSite(request, env, b.site);

@@ -30,9 +30,8 @@ export async function deadRowsOf(db) {
   return (await db.prepare("SELECT rzp_payment_id, mp_order_id, last_error, attempts, created_ms, amount_minor, currency FROM credit_outbox WHERE status='dead' ORDER BY created_ms LIMIT ?").bind(DEAD_LIST_MAX).all()).results ?? [];
 }
 
-/** Read-only status for the owner: how many rows are in each state, the dead rows, and how many paid credit payments are not filed yet.
- *  It changes nothing and sends nothing. unfiled_total is the sweep's selection (paid, the filing rule, no outbox row), so a payment whose
- *  filing keeps throwing is counted here too. Per-run error counts are not stored; they are only in the run answer (field errors). */
+/** Read-only status for the owner: counts by state, the dead rows, and unfiled_total. It changes nothing and sends nothing.
+ *  unfiled_total = paid payments with no credit_outbox row whose order passes CREDIT_ORDER_WHERE (any product): the sweep's own selection. Per-run errors are only in the run answer. */
 export async function creditOutboxStatus(db) {
   const counts = { pending: 0, sent: 0, dead: 0 };
   for (const r of (await db.prepare("SELECT status, COUNT(*) AS n FROM credit_outbox GROUP BY status").all()).results ?? []) counts[r.status] = r.n;

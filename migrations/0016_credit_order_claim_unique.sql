@@ -1,21 +1,32 @@
 -- Migration 0016 | Project IT_SERVICES | Version 0.3.3 | Change ID CHG-ITS-20261220-W3W4 | Date 2026-12-20
--- Purpose (W3, audit F-045 / M10): a unique index so that the database refuses a second CREDIT row for the same site and payment_ref.
--- Mechanism: migration 0003 already has a NON-unique index on (site, site_payment_ref). Without this file, two rows for one payment_ref are both stored.
--- With this unique index, the second INSERT throws "UNIQUE constraint failed" and credit-order.js treats that as "another call holds the claim"
--- (the same text also appears for a primary-key clash; the regex is credit-order.js:107).
+-- Purpose (W3, audit F-045 / M10): a unique index so that the database refuses a second CREDIT row (product moneypenny_credits) for the same
+-- site and payment_ref. Without it, two rows for one payment_ref are both stored. With it, the second INSERT throws "UNIQUE constraint failed"
+-- and credit-order.js treats that as "another call holds the claim" (the same text also appears for a primary-key clash; the regex is
+-- credit-order.js:112). D1 acceptance of this partial index and D1's exact error text are UNVERIFIED here.
 --
--- DEPLOY ORDER (the order in docs section 4; the 2-minute wait is not a bound): deploy the 0.3.3 code FIRST, wait at least 2 minutes (this reduces the risk; it is not a bound: docs section 4), run the duplicate finder again, then apply this file.
--- Do not apply this file while code before 0.3.3 is live (the base commit a11a5ec, functions/api/pay/credit-order.js:54, uses INSERT OR IGNORE after Razorpay):
--- a refused second row is dropped silently, and its order id goes to the payer unrecorded. The live version is unverified in this repository.
--- D1 acceptance of this partial index is untested here: check it on a D1 copy before migrating. Whether D1 leaves the database unchanged when this statement fails is UNVERIFIED.
--- ROLLBACK (docs section 4; the same steps in CHANGELOG.md): 1. stop new credit orders if you can; 2. resolve every claiming row with
--- docs section 6b; 3. drop the index: DROP INDEX IF EXISTS pay_order_credit_ref_uq; 4. deploy the old code; 5. re-run the section 6 query.
+-- FORWARD ORDER (docs section 4c; the same steps everywhere). Each step is required.
+--   1. Deploy 0.3.3 with CREDIT_ORDER_PAUSED set to 1 (the variable name only). Edit static/version.json in the same commit.
+--   2. Recorded gate: no pre-0.3.3 credit-order request in flight (Cloudflare logs; record the time and the check). The 2-minute wait is not a bound.
+--   3. Run the duplicate finder (docs section 5) and resolve duplicates with section 5b.
+--   4. Recorded gate: no 0.3.3 credit-order request in flight. Run the duplicate finder again.
+--   5. Apply this file. On a UNIQUE error, duplicate rows still exist: go back to step 3.
+--   6. Run the duplicate finder and the stranded-payment finder (docs section 9).
+--   7. Set CREDIT_ORDER_PAUSED to 0 (or remove it).
+-- Do not apply this file while code before 0.3.3 is live: base commit a11a5ec (functions/api/pay/credit-order.js, line 54) uses INSERT OR
+-- IGNORE after Razorpay, so a refused second row is dropped silently and its order id is returned unrecorded (line 56). The live version is
+-- unverified in this repository.
+--
+-- ROLLBACK (docs section 4d; the same steps everywhere): (1) turn the switch on (CREDIT_ORDER_PAUSED=1); (2) recorded gate: no 0.3.3
+-- credit-order request in flight; (3) resolve every claiming row (docs sections 6 and 6b); (4) drop the index:
+-- DROP INDEX IF EXISTS pay_order_credit_ref_uq; (5) deploy the old code, then the recorded gate after the last 0.3.3 instance is gone, and re-run
+-- section 6.
 -- Reason: old code is unsafe while the index exists (a concurrent second row is dropped silently) and while a claiming row exists (its
 -- placeholder is returned as repeat: true).
 --
 -- !! BEFORE APPLYING !! If duplicate credit rows exist, the CREATE UNIQUE INDEX below FAILS and the migration stops.
--- Run the read-only duplicate finder first: docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md, section 5. If it returns any row, the owner decides which order stays.
+-- Run the read-only duplicate finder first: docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md, section 5. If it returns any row, resolve it with section 5b.
 --
--- Scope: the index covers ONLY credit rows (product 'moneypenny_credits'). Game orders from functions/api/pay/order.js are outside it; whether they reuse a payment_ref on purpose is UNVERIFIED here.
+-- Scope: the index covers ONLY credit rows (product 'moneypenny_credits'). Game orders from functions/api/pay/order.js are outside it; whether
+-- they reuse a payment_ref on purpose is UNVERIFIED here.
 -- Idempotent: IF NOT EXISTS makes a second run change nothing.
 CREATE UNIQUE INDEX IF NOT EXISTS pay_order_credit_ref_uq ON pay_order (site, site_payment_ref) WHERE product = 'moneypenny_credits';

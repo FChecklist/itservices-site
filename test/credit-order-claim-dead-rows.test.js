@@ -30,7 +30,7 @@ const row = (sql, ...a) => d.raw.query(sql).get(...a);
 const rows = (sql, ...a) => d.raw.query(sql).all(...a);
 const body = (o = {}) => ({ site: MNP_HOST, payment_ref: "ord_AAA", mp_order_ref: "gp:G1:1", credits: 3400, amount_minor: 239900, currency: "INR", payer_email: "org@example.com", game_id: "G1", ...o });
 const order = (b = body(), key = "mk") => orderRoute({ request: new Request("https://x/api/pay/credit-order", { method: "POST", headers: { "x-site-key": key }, body: JSON.stringify(b) }), env });
-const captured = (o = {}) => ({ id: "pay_G1", order_id: "order_G1", amount: 239900, currency: "INR", status: "captured", method: "upi", email: "typed.in.card.window@other.in", created_at: 1, notes: { site: MNP_HOST, game_id: "G1" }, ...o });
+const captured = (o = {}) => ({ id: "pay_G1", order_id: "order_G1", amount: 239900, currency: "INR", status: "captured", method: "upi", email: "typed.in.card.window@example.org", created_at: 1, notes: { site: MNP_HOST, game_id: "G1" }, ...o });
 const hook = (pay, id = "evt1") => {
   const ev = JSON.stringify({ id, event: "payment.captured", created_at: 1, payload: { payment: { entity: pay } } });
   return handleRazorpayWebhook(new Request("https://x/api/pay/webhook", { method: "POST", headers: { "x-razorpay-signature": createHmac("sha256", WH).update(ev).digest("hex"), "x-razorpay-event-id": id }, body: ev }), env, "corporate-tambola.pages.dev");
@@ -259,7 +259,7 @@ describe("W4: dead credit rows are listed for the owner, without the payer e-mai
     expect(Object.keys(j.dead_rows[0]).sort()).toEqual(ALLOWED_DEAD_FIELDS);
     expect(j.dead_rows[0]).toMatchObject({ rzp_payment_id: "pay_G1", mp_order_id: "ord_AAA", last_error: "payer_mismatch", attempts: 1, amount_minor: 239900, currency: "INR" });
     expect(text).not.toContain("org@example.com");
-    expect(text).not.toContain("typed.in.card.window@other.in");
+    expect(text).not.toContain("typed.in.card.window@example.org");
   });
   test("a payment refunded before delivery goes dead and is listed with its reason; nothing is sent", async () => {
     mnp.down = true;
@@ -346,7 +346,7 @@ describe("the game order route cannot write a credit row (audit PAY3-A1 item 3)"
 });
 
 describe("audit PAY3-B3: a stalled reply body, a failed claim DELETE, and a game row with the same payment_ref", () => {
-  test("the 8-second limit covers the reply BODY: a body that stalls gives 502, the claim is deleted, and a retry works (fails without the order-id check)", async () => {
+  test("the 8-second limit covers the reply BODY (this test sets CREDIT_ORDER_TIMEOUT_MS to 50, so the default is not exercised): a body that stalls gives 502, the claim is deleted, and a retry works (fails without the order-id check)", async () => {
     env.CREDIT_ORDER_TIMEOUT_MS = "50";
     bodyStall = true;
     // bound of this test itself: if the body stall were not ended by the timeout, the call would never return. Race it against 3 s and FAIL at once.
@@ -493,5 +493,22 @@ describe("W4: the sweep's filing rule, and payments whose filing throws", () => 
     expect(res.queued).toBe(1);
     const filed = rows("SELECT rzp_payment_id FROM credit_outbox").map((r) => r.rzp_payment_id);
     expect(filed).toEqual(["pay_GOOD"]);
+  });
+});
+
+describe("kill switch: CREDIT_ORDER_PAUSED=1 pauses credit orders before any database or Razorpay call", () => {
+  test("paused answers 503 with a payer-safe body, calls no Razorpay, and writes no row", async () => {
+    env.CREDIT_ORDER_PAUSED = "1";
+    const r = await order();
+    expect(r.status).toBe(503);
+    expect(await r.json()).toEqual({ error: "paused" });
+    expect(orders.length).toBe(0);
+    expect(row("SELECT COUNT(*) AS n FROM pay_order").n).toBe(0);
+  });
+  test("unpaused (switch not set to 1) opens the order as before", async () => {
+    env.CREDIT_ORDER_PAUSED = "0";
+    const r = await order();
+    expect(r.status).toBe(200);
+    expect(orders.length).toBe(1);
   });
 });
