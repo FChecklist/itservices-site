@@ -113,11 +113,16 @@ PAGES["contact/index.html"] = doc("Contact", f"How to reach {CO}: phone, email a
 
 # ---------------------------------------------------------------- refund and delivery (generic: names no product; rewritten 29 Oct 2026)
 EFF2 = "29 October 2026"
+# 23 Dec 2026, v0.3.4, WO-04b (owner answer A): the refund page is Version 3.1 because its refund wording changed in 0.3.3.
+# The effective date should be the deploy date, which is not known yet, and nothing in this build fills a date at build or
+# deploy time, so the date is left as it was. It must be set to the deploy date by hand when the owner deploys.
+# (EFF2 is also the Terms page date, and VER2 is also the Shipping page line, so neither is changed: the refund page gets its own line.)
 VER2 = f"Version 3.0 · Effective {EFF2} · {TERMS_LINK}"
+VER_REFUND = f"Version 3.1 · Effective {EFF2} · {TERMS_LINK}"
 
 # 23 Dec 2026, v0.3.3, WO-04 (owner answer D-06 A): the owner's one refund sentence, with "with the game" replaced by "with your account"
 # because these are software services, not games. It replaces "no refund" in the opening lines, the table and section 2.3; nothing else changed.
-PAGES["refund/index.html"] = doc("Cancellation and Refund Policy", f"Cancellation, rescheduling and refund policy of {CO}. Only digital products are sold.", "/refund/", VER2,
+PAGES["refund/index.html"] = doc("Cancellation and Refund Policy", f"Cancellation, rescheduling and refund policy of {CO}. Only digital products are sold.", "/refund/", VER_REFUND,
   "This is a software business. Everything sold is digital and delivered over the internet. For an online software service you pay per order, and the order can be rescheduled to any date within 365 days of payment. A cancelled or unused amount stays with your account as credit for 365 days; a wrong or double charge is refunded in full. Custom software follows your written quotation.",
   f"""<h2>At a glance</h2><div class="tw"><table><thead><tr><th>Service</th><th>You pay for</th><th>After payment</th><th>Rescheduling</th><th>Full policy</th></tr></thead><tbody>
 <tr><td>Online software services</td><td>One order</td><td>A cancelled or unused amount stays with your account as credit for 365 days; a wrong or double charge is refunded in full.</td><td>At no charge, to any date within 365 days of payment</td><td><a href="#online">Section 2</a></td></tr>
@@ -174,13 +179,15 @@ PAGES["privacy/index.html"] = doc("Privacy Policy", f"How {CO} collects, uses an
 <h2>9. Changes</h2><p>This policy is updated when the practice changes, and the new effective date is shown at the top.</p>''')
 
 # ---------------------------------------------------------------- terms
+# 23 Dec 2026, v0.3.4, WO-04b (owner answer A): section 5 now carries the same one refund sentence as the refund page, in place of
+# "there is no refund after payment" and "A wrong or double charge is refunded." Nothing else on the Terms page changed.
 PAGES["terms/index.html"] = doc("Terms and Conditions", f"Terms for using the website and services of {CO}.", "/terms/", f"Version 1.1 · Effective {EFF2}",
   "These terms cover this website, online payments and the software services. A written quotation for a custom job adds the details of that job. Indian law applies.",
   f'''<h2>1. Who is who and what these terms cover</h2><p>These terms are between you and {CO}, the trade name of {OWNER}, an individual in India, based in {e(WHERE)}. They apply to this website, to online payments and to the software services provided. If a written quotation for a custom job differs from these terms on a point, the quotation prevails for that job.</p>
 <h2>2. Using the website</h2><p>You may read and use this website for lawful purposes. Do not try to break, overload or gain unauthorised access to it, and do not copy it in a way that suggests it is yours.</p>
 <h2>3. Online services</h2><p>An online software service is provided as described when you order it. Setting up an order costs nothing; a paid order needs payment before it starts. You are responsible for how you use it and for the people you invite.</p>
 <h2>4. Prices and payment</h2><p>The price is shown on the payment page, or in your written quotation, before you pay. Prices are in Indian rupees and are the whole amount: the business is not registered for GST, so none is added. Online payments are processed by Razorpay under its own terms. An invoice is e-mailed for every payment. See the <a href="/refund/">Cancellation and Refund Policy</a> and the <a href="/shipping/">Shipping Policy</a>.</p>
-<h2>5. Cancelling, rescheduling and refunds</h2><p>Only digital products are sold. For an online software service you pay per order: there is no refund after payment, and the order can be rescheduled to any date within 365 days from the date of payment. A wrong or double charge is refunded. See the <a href="/refund/">Cancellation and Refund Policy</a>.</p>
+<h2>5. Cancelling, rescheduling and refunds</h2><p>Only digital products are sold. For an online software service you pay per order, and the order can be rescheduled to any date within 365 days from the date of payment. A cancelled or unused amount stays with your account as credit for 365 days; a wrong or double charge is refunded in full. See the <a href="/refund/">Cancellation and Refund Policy</a>.</p>
 <h2>6. Your responsibilities</h2><p>Please give correct information. You are responsible for the people and data you put into a service and for having the right to use them, including personal data. Keep any link or key you are given private; you are responsible for what is done with it.</p>
 <h2>7. What is not promised</h2><p>Care and reasonable skill are used. Software can still be wrong or unavailable at times. Nothing provided here is legal, tax or professional advice or a guarantee of any result.</p>
 <h2>8. Limit of liability</h2><p>To the fullest extent the law allows: the Business is not liable for indirect or consequential loss, lost profits, lost data or goodwill; and its total liability for any claim connected with a payment is limited to the amount you paid for it. Nothing in these terms limits liability that the law does not allow to be limited, including for fraud or wilful misconduct.</p>

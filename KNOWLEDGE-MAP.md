@@ -8,7 +8,7 @@ Written by BOSS for every repository, so any session knows what is done and what
 
 - Runs at: itservices-rajat-agarwal.pages.dev
 
-- Version: 0.3.3 (23 Dec 2026, built, not deployed), see CHANGELOG.md and /version.json.
+- Version: 0.3.4 (23 Dec 2026, built, not deployed), see CHANGELOG.md and /version.json.
 
 - Status: Live. Payments for all products go only through this one payee and gateway.
 

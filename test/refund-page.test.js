@@ -1,11 +1,11 @@
-// IT_SERVICES · v0.3.3 · WO-04 (D-06 answer A) · 2026-12-23 · Run: bun test test/refund-page.test.js
+// IT_SERVICES · v0.3.4 · WO-04 + WO-04b (D-06 answer A) · 2026-12-23 · Run: bun test test/refund-page.test.js
 // Owner answer D-06 A (23 Dec 2026): one refund sentence everywhere. IT Services sells software services, not games, so the
 // owner's sentence is used with "with the game" replaced by "with your account" (owner answer for products that are not games).
 // These checks read the built refund page: the exact sentence is on it, the words "no refund" are not, the games wording
 // is not, and the Devanagari mark is still the first thing in the body (the full mark check stays in site-rules.test.js).
 import { expect, test, setDefaultTimeout } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 setDefaultTimeout(120000);
@@ -43,5 +43,43 @@ test('the games wording "with the game" is not on the IT Services refund page (i
 const MARK = String.fromCharCode(0x0967, 0x0969, 0x096f);
 test("the refund page still starts its body with the Devanagari mark", () => {
   const body = page().split(/<body[^>]*>/)[1] ?? "";
+  expect(body.startsWith(`<div class="mark139 notranslate" lang="hi" translate="no" aria-hidden="true"><span>${MARK}</span></div>`)).toBe(true);
+});
+
+// 23 Dec 2026, v0.3.4, WO-04b (owner answer A): the Terms page section 5 carries the same one refund sentence as the
+// refund page, and the words "no refund after payment" are on no built page at all. The refund page version line is 3.1.
+const terms = () => readFileSync(join(root, "dist/terms/index.html"), "utf8");
+// every built HTML page under dist/, so a new page cannot bring the old wording back unnoticed
+const allPages = (dir = join(root, "dist")) => readdirSync(dir).flatMap((n) => {
+  const p = join(dir, n);
+  return statSync(p).isDirectory() ? allPages(p) : n.endsWith(".html") ? [p] : [];
+});
+
+test("the Terms page section 5 carries the owner's sentence word for word", () => {
+  const sec5 = terms().match(/<h2>5\. Cancelling, rescheduling and refunds<\/h2><p>[^]*?<\/p>/);
+  expect(sec5).not.toBeNull();
+  expect(sec5[0]).toContain(SENTENCE);
+  expect(terms().split(SENTENCE).length - 1).toBe(1);
+});
+
+test('"no refund after payment" appears on no built page (any case)', () => {
+  const pages = allPages();
+  expect(pages.length).toBeGreaterThan(5);
+  for (const p of pages) expect([p, textOf(readFileSync(p, "utf8")).toLowerCase().includes("no refund after payment")]).toEqual([p, false]);
+});
+
+test("the refund page and the Terms page carry the same refund sentence, and Terms has no games wording", () => {
+  expect(page()).toContain(SENTENCE);
+  expect(terms()).toContain(SENTENCE);
+  expect(textOf(terms())).not.toContain("with the game");
+});
+
+test("the refund page version line reads Version 3.1, and the Shipping page keeps its own Version 3.0 line", () => {
+  expect(page()).toContain(`<p class="ver">Version 3.1 · Effective `);
+  expect(readFileSync(join(root, "dist/shipping/index.html"), "utf8")).toContain(`<p class="ver">Version 3.0 · Effective 29 October 2026 · `);
+});
+
+test("the Terms page still starts its body with the Devanagari mark", () => {
+  const body = terms().split(/<body[^>]*>/)[1] ?? "";
   expect(body.startsWith(`<div class="mark139 notranslate" lang="hi" translate="no" aria-hidden="true"><span>${MARK}</span></div>`)).toBe(true);
 });
