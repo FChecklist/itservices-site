@@ -1,1 +1,1 @@
-{"name":"itservices-site","version":"0.3.2","released":"2026-12-18","notes":"Comment and docs only (PAY-FIX-1): the credit outbox route names its caller, Moneypenny 5-minute cron. Not deployed. See CHANGELOG.md."}
+{"name":"itservices-site","version":"0.3.3","released":"2026-12-23","notes":"Refund page wording only (WO-04, owner answer D-06 A): the owner's one refund sentence for services that are not games replaces \"no refund\". Not deployed. See CHANGELOG.md."}
