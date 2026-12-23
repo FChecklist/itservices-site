@@ -1,9 +1,19 @@
+// Project: IT_SERVICES | Version: 0.3.5 | Change ID: CHG-ITS-20261223-WO20 | Date: 2026-12-23 | Purpose: console page; money shown per currency (AUD-ITS-02).
 // The owner's private console. Runs only for the one signed-in owner; every number comes from /api/console/data. Nothing is stored in the browser.
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var num = function (n) { return n == null ? "–" : Number(n).toLocaleString("en-IN"); };
   var inr = function (minor) { return "₹" + (Number(minor || 0) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 }); };
+  // AUD-ITS-02: money is kept per currency ({ INR: paise, USD: cents }) and shown with its own sign; rupees and US$ are never added together.
+  var amt = function (minor) { return (Number(minor || 0) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 }); };
+  var money = function (rev) {
+    var parts = [], keys = Object.keys(rev || {}).filter(function (c) { return c !== "INR" && c !== "USD"; }).sort();
+    if (rev && rev.INR != null) parts.push(inr(rev.INR));
+    if (rev && rev.USD != null) parts.push("US$ " + amt(rev.USD));
+    keys.forEach(function (c) { parts.push(c + " " + amt(rev[c])); });
+    return parts.length ? parts.join(" · ") : inr(0);
+  };
   var day = function (iso) { return iso ? new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "–"; };
   var tile = function (label, value, sub) { return '<div class="tile"><div class="v">' + esc(value) + '</div><div class="l">' + esc(label) + '</div>' + (sub ? '<div class="s">' + esc(sub) + '</div>' : "") + "</div>"; };
   var table = function (head, rows) { return '<div class="scroll"><table><thead><tr>' + head.map(function (h) { return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" + (rows.length ? rows.join("") : '<tr><td colspan="' + head.length + '">Nothing yet</td></tr>') + "</tbody></table></div>"; };
@@ -18,9 +28,13 @@
       tiles.push(tile("Organizers", num(o.distinct), num(o.paying) + " paying"));
       tiles.push(tile("Version live", t.release ? t.release.version : "–", t.release ? t.release.date + " · " + t.release.releases + " releases" : ""));
     }
-    var paid = 0, rev = 0, pass = 0, fail = 0;
-    (d.sites || []).forEach(function (s) { paid += s.paidOrders || 0; rev += s.revenueMinor || 0; if (s.tests) { pass += s.tests.passed || 0; fail += s.tests.failed || 0; } });
-    tiles.push(tile("Paid orders, all sites", num(paid), inr(rev)));
+    var paid = 0, rev = {}, pass = 0, fail = 0;
+    (d.sites || []).forEach(function (s) {
+      paid += s.paidOrders || 0;
+      Object.keys(s.revenue || {}).forEach(function (c) { rev[c] = (rev[c] || 0) + (s.revenue[c] || 0); }); // each currency is added only to itself
+      if (s.tests) { pass += s.tests.passed || 0; fail += s.tests.failed || 0; }
+    });
+    tiles.push(tile("Paid orders, all sites", num(paid), money(rev)));
     tiles.push(tile("Tests passed (recorded)", num(pass), num(fail) + " failing · as of " + d.factsAsOf));
     $("tiles").innerHTML = tiles.join("");
     $("tambolaNote").textContent = t.error ? "Corporate Tambola numbers: " + t.error : "";
@@ -28,7 +42,7 @@
       var lv = s.live ? (s.live.up ? "up" : "DOWN " + (s.live.status || "")) : "–";
       var ver = s.host === "corporate-tambola.pages.dev" && t.release ? t.release.version + (s.live && s.live.commit ? " · " + String(s.live.commit).slice(0, 7) : "") : (s.live && s.live.commit ? String(s.live.commit).slice(0, 7) : "–");
       var ts = s.tests ? (s.tests.passed != null ? num(s.tests.passed) + " pass / " + num(s.tests.failed) + " fail" : "see note") : "not recorded";
-      return "<tr><td>" + (s.url ? '<a href="' + esc(s.url) + '" rel="noreferrer" target="_blank">' + esc(s.name) + "</a>" : esc(s.name)) + "</td><td>" + esc(lv) + "</td><td>" + esc(ver) + "</td><td>" + esc(ts) + "</td><td>" + num(s.paidOrders) + "</td><td>" + inr(s.revenueMinor) + "</td><td>" + esc(day(s.lastPaid)) + "</td></tr>";
+      return "<tr><td>" + (s.url ? '<a href="' + esc(s.url) + '" rel="noreferrer" target="_blank">' + esc(s.name) + "</a>" : esc(s.name)) + "</td><td>" + esc(lv) + "</td><td>" + esc(ver) + "</td><td>" + esc(ts) + "</td><td>" + num(s.paidOrders) + "</td><td>" + esc(money(s.revenue)) + "</td><td>" + esc(day(s.lastPaid)) + "</td></tr>";
     }));
     $("upcoming").innerHTML = t.error ? "" : table(["Upcoming game", "Size", "Pack", "Starts"], (t.upcoming || []).map(function (u) { return "<tr><td>" + esc(u.id) + "</td><td>" + num(u.cap) + "</td><td>" + num(u.pack) + "</td><td>" + esc(day(u.starts)) + "</td></tr>"; }));
     var rows = (d.payers || []).map(function (x) { return "<tr><td>" + esc(x.email || "–") + "</td><td>" + esc(x.phone || "not given") + "</td><td>" + esc(x.site) + "</td><td>" + esc(x.currency) + " " + num(x.amount) + "</td><td>" + esc(day(x.paid)) + "</td></tr>"; });
