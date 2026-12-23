@@ -2,6 +2,13 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.3.4 - 23 Dec 2026 (WO-04b, owner answer A: the Terms page gives the same refund sentence; NOT deployed)
+In plain words: after 0.3.3 the refund page and the Terms page disagreed. The Terms page section 5 said "there is no refund after payment". It now gives the same one sentence as the refund page: "A cancelled or unused amount stays with your account as credit for 365 days; a wrong or double charge is refunded in full."
+- Point ids: P1-REFUND-ONE (Terms page part), REG-S0611 (refund page version line).
+- Changed (`build.py`): Terms section 5, the words ": there is no refund after payment" and "A wrong or double charge is refunded." are replaced by the sentence; the rest of section 5 and every other line of the Terms page are unchanged (its own version line "Version 1.1 · Effective 29 October 2026" too). The refund page version line reads "Version 3.1" (was 3.0).
+- Not changed: the refund page effective date still reads "29 October 2026". It should be the deploy date, which is not known, and this build has no step that fills a date at build or deploy time. It must be set by hand at deploy (owner words needed). Section 3 (Custom software) of the refund page is unchanged (owner answer A: keep). Other "not refunded" wording (refund section 2.6, the ₹1 payment test page and its e-mail) is unchanged and raised as owner questions in the pull request.
+- Tests: `test/refund-page.test.js` adds five checks (the sentence in Terms section 5, "no refund after payment" on no built page, the same sentence on both pages and no "with the game", Version 3.1, the Devanagari mark first on the Terms page). Four fail before the change, all pass after. Full suite: 190 pass, 0 fail (local bun 1.3.14).
+
 ## 0.3.3 - 23 Dec 2026 (WO-04, owner answer D-06 A: one refund sentence; refund page wording only, NOT deployed)
 In plain words: the refund page said "no refund is given". It now gives the owner's one refund sentence, in the form for services that are not games: "A cancelled or unused amount stays with your account as credit for 365 days; a wrong or double charge is refunded in full."
 - Point ids: REG-S0611, P1-REFUND-ONE (this repository's refund page), REG-S1740 (IT Services part).
