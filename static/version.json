@@ -1,1 +1,1 @@
-{"name":"itservices-site","version":"0.3.4","released":"2026-12-23","notes":"Terms page section 5 carries the same one refund sentence as the refund page; refund page version line 3.1 (WO-04b, owner answer A). Not deployed. See CHANGELOG.md."}
+{"name":"itservices-site","version":"0.3.5","released":"2026-12-23","notes":"Console shows money per currency (rupees and US$ never added); credit-order states the 409 in_progress contract Moneypenny 0.5.9 reads (WO-20, AUD-ITS-02, AUD-XCH-01, REG-S1002). Not deployed. See CHANGELOG.md."}
