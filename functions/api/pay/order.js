@@ -1,3 +1,11 @@
+/*
+ * Project: IT_SERVICES
+ * Version: 0.3.3
+ * Change ID: CHG-ITS-20261220-W3W4
+ * Date: 2026-12-20
+ * Purpose (audit PAY3-A1 item 3): this game route must not write a moneypenny_credits row, because the credit index (migration 0016) covers only
+ *   credit rows (product moneypenny_credits), whichever route wrote them. The product is refused here.
+ */
 import { json, readJson, authSite, rzpFetch, razorpayReady, txnIdOf } from "../../_lib.js";
 // POST /api/pay/order   header x-site-key: <the website's key>
 // A website asks the central service to open a Razorpay order for ONE sale (money in). The central service tags it with the ledger path
@@ -14,6 +22,12 @@ export async function onRequestPost({ request, env }) {
   if (cur !== "INR" && cur !== "USD") return json({ error: "bad currency" }, 400);
   const product = String(b.product ?? "").slice(0, 60), plan = String(b.plan ?? "").slice(0, 60), ref = String(b.payment_ref ?? "").slice(0, 60);
   if (!product || !plan || !ref) return json({ error: "product, plan and payment_ref are required" }, 400);
+  // 0.3.3 (CHG-ITS-20261220-W3W4): credit orders must go through /api/pay/credit-order, which claims the payment_ref and is covered by the
+  // unique index (migration 0016). A moneypenny_credits row written here would be inside that index, and a second insert with the same payment_ref
+  // would be silently ignored (INSERT OR IGNORE) while its Razorpay order went unrecorded. So this route refuses the product instead.
+  // UNCHECKED here: whether any caller (Moneypenny) still sends this product to this route. Nothing in this repository shows it.
+  // trimmed and lower-cased before the check, so a padded or differently cased value is refused too (test: "order.js refuses product moneypenny_credits (also padded or in another case)")
+  if (product.trim().toLowerCase() === "moneypenny_credits") return json({ error: "this product is not sold through this route" }, 400);
   const user = b.user ? String(b.user).slice(0, 80) : "";
   // extra_notes: the website may add its own details (Razorpay allows 15 notes in all) that travel with the order; the ledger keys below always win
   const extra = {};
