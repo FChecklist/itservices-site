@@ -3,6 +3,7 @@
 // one list but not the other fails in the browser with no clear message. Both lists live in build.py. Run: bun test
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { makeD1 } from "./d1-sqlite.js";
 
 const src = readFileSync(new URL("../build.py", import.meta.url), "utf8");
 const allowed = () => [...src.match(/var ALLOWED = \[([^\]]*)\]/)[1].matchAll(/"(https:\/\/[^"]+)"/g)].map((m) => m[1]);
@@ -32,5 +33,21 @@ describe("pay frame: parents that may open it", () => {
   test("every other page still cannot be framed: the global header keeps frame-ancestors 'none' and X-Frame-Options DENY", () => {
     expect(src).toContain("X-Frame-Options: DENY");
     expect(src).toContain("frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+  });
+});
+
+// REG-S1002 (RS-8, owner answer D-11 A, 23 Dec 2026), the IT Services part: the pay link lets startup.rajatsir.com in (above), and this
+// repository holds no US$ price for Rajat Sir (so none can be shown to a payer from Bangladesh): the coach's price rows are rupees only.
+// The Rajat Sir page itself (its direct Razorpay fallback and its own price text) is in the rajatsir-site repository, not here.
+describe("REG-S1002: no US$ price for Rajat Sir in this repository", () => {
+  test("every plan_catalog row of the startup coach site is in INR; none is in USD", () => {
+    const d = makeD1();
+    const rows = d.raw.query("SELECT plan, currency FROM plan_catalog WHERE site='rajat-agarwal-startup-coach.pages.dev'").all();
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.filter((r) => r.currency !== "INR")).toEqual([]);
+  });
+  test("no page this site builds names Bangladesh or quotes a US$ price for coaching", () => {
+    expect(src).not.toMatch(/bangladesh/i);
+    expect(src).not.toMatch(/US\$\s?[0-9]/);
   });
 });
