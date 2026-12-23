@@ -2,6 +2,14 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.3.3 - 23 Dec 2026 (WO-04, owner answer D-06 A: one refund sentence; refund page wording only, NOT deployed)
+In plain words: the refund page said "no refund is given". It now gives the owner's one refund sentence, in the form for services that are not games: "A cancelled or unused amount stays with your account as credit for 365 days; a wrong or double charge is refunded in full."
+- Point ids: REG-S0611, P1-REFUND-ONE (this repository's refund page), REG-S1740 (IT Services part).
+- Changed (`build.py`, `/refund/` only): the opening lines no longer say "there is no refund after payment" and carry the sentence; the at-a-glance table cell "No refund" is the sentence; section 2.3 is headed "After payment" (": no refund" removed) and its text is the sentence in place of "Once the payment is made, no refund is given, and a paid order cannot be cancelled for money back."
+- Not changed: every other line of the refund page (sections 1, 2.1, 2.2, 2.4 to 2.8, 3 and 4, and the version line "Version 3.0 · Effective 29 October 2026"), the Terms page (its section 5 still says "there is no refund after payment": owner question in the pull request), all other pages, payment code, prices and switches.
+- Owner wording still needed: section 3 (Custom software) does not fit either sentence; it is unchanged and a DRAFT is in the pull request.
+- Tests: `test/refund-page.test.js` (the exact sentence three times, no "no refund" in any case, no "with the game", the Devanagari mark first in the body). Fails before the change, passes after. Full suite: 185 pass, 0 fail (local bun 1.3.14).
+
 ## 0.3.2 - 18 Dec 2026 (PAY-FIX-1, finding C2: who calls the credit outbox run; comment and docs only, NOT deployed; second audit fix: comment corrected)
 In plain words: a captured payment is credited only when this route is called. The route had no caller in this repository. This version does not change the route. It says who calls it now.
 - Changed: `functions/api/pay/credit-outbox-run.js` header comment. It names Moneypenny's Worker (5-minute cron, `src/scheduled.js` `callItsCreditSweep`) as the caller, and says the Worker must hold the same `RECONCILE_KEY` value (secret name only).

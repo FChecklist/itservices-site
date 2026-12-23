@@ -115,16 +115,18 @@ PAGES["contact/index.html"] = doc("Contact", f"How to reach {CO}: phone, email a
 EFF2 = "29 October 2026"
 VER2 = f"Version 3.0 · Effective {EFF2} · {TERMS_LINK}"
 
+# 23 Dec 2026, v0.3.3, WO-04 (owner answer D-06 A): the owner's one refund sentence, with "with the game" replaced by "with your account"
+# because these are software services, not games. It replaces "no refund" in the opening lines, the table and section 2.3; nothing else changed.
 PAGES["refund/index.html"] = doc("Cancellation and Refund Policy", f"Cancellation, rescheduling and refund policy of {CO}. Only digital products are sold.", "/refund/", VER2,
-  "This is a software business. Everything sold is digital and delivered over the internet. For an online software service you pay per order: there is no refund after payment, and the order can be rescheduled to any date within 365 days of payment. Custom software follows your written quotation.",
+  "This is a software business. Everything sold is digital and delivered over the internet. For an online software service you pay per order, and the order can be rescheduled to any date within 365 days of payment. A cancelled or unused amount stays with your account as credit for 365 days; a wrong or double charge is refunded in full. Custom software follows your written quotation.",
   f"""<h2>At a glance</h2><div class="tw"><table><thead><tr><th>Service</th><th>You pay for</th><th>After payment</th><th>Rescheduling</th><th>Full policy</th></tr></thead><tbody>
-<tr><td>Online software services</td><td>One order</td><td>No refund</td><td>At no charge, to any date within 365 days of payment</td><td><a href="#online">Section 2</a></td></tr>
+<tr><td>Online software services</td><td>One order</td><td>A cancelled or unused amount stays with your account as credit for 365 days; a wrong or double charge is refunded in full.</td><td>At no charge, to any date within 365 days of payment</td><td><a href="#online">Section 2</a></td></tr>
 <tr><td>Custom software</td><td>The quotation</td><td>As the quotation</td><td>As the quotation</td><td><a href="#custom">Section 3</a></td></tr></tbody></table></div>
 <h2>1. All services are digital</h2><p>This is a software business. No physical goods are sold and no physical products or services are delivered. Everything is delivered online (see the <a href="/shipping/">Shipping and Delivery Policy</a>).</p>
 <h2 id="online">2. Online software services</h2>
 <h3>2.1 What you are paying for</h3><p>You pay per order. One payment is for one order, for the number of users you chose, at the price shown on the payment page. Setting up an order costs nothing.</p>
 <h3>2.2 An order that has not been paid for</h3><p>It can be cancelled at any time. Nothing is charged.</p>
-<h3>2.3 After payment: no refund</h3><p>Once the payment is made, no refund is given, and a paid order cannot be cancelled for money back.</p>
+<h3>2.3 After payment</h3><p>A cancelled or unused amount stays with your account as credit for 365 days; a wrong or double charge is refunded in full.</p>
 <h3>2.4 Rescheduling for 365 days</h3><p>After you pay, you can move the order to a new date and time, at no charge, to any date within 365 days from the date of payment.</p>
 <h3>2.5 Cancelling a paid order</h3><p>If you cancel a paid order, the payment stays as credit in your account for a new order within the same 365 days from the date of payment. Credit is not money and cannot be paid out or transferred. You are e-mailed before it lapses.</p>
 <h3>2.6 After the start time, and after 365 days</h3><p>Once the start time has passed, the order has started and cannot be moved or cancelled. A paid order that is not used within 365 days from the date of payment lapses, and the payment is not refunded.</p>
