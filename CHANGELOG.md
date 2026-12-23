@@ -2,6 +2,15 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.3.5 - 23 Dec 2026 (WO-20, owner answers D-02 A and D-11 A: console money per currency, the credit-order busy answer; NOT deployed)
+In plain words: the owner's console added rupees and US dollar cents together and showed the total with the rupee sign. It now shows each currency on its own (₹ and US$). The credit-order route now says, in its header, exactly which answer Moneypenny 0.5.9 treats as "busy, try again" (409 with the body {"error":"in_progress"}), and tests pin that a refusal never uses it.
+- Point ids: AUD-ITS-02 (fixed), AUD-XCH-01 (IT Services side: contract stated and pinned; this base has no busy state, see below), REG-S1002 (IT Services part already true; pinned by tests).
+- Changed: `functions/api/console/data.js` answers `revenue: { INR, USD }` per site (one SQL total per site and currency) in place of the single `revenueMinor`; `static/console.js` adds each currency only to itself and shows "₹2,399 · US$ 34". `functions/api/pay/credit-order.js`: header comment only (route behaviour unchanged).
+- AUD-XCH-01: the claim-wait branch that gives 409 {"error":"in_progress"} is in the open pull request 14 (its line 116), not on master. `test/credit-order-busy.test.js` checks that any such answer is exactly that body and status and only in the claim-wait branch, so it also guards pull request 14 once that lands on top of this version. Moneypenny pull request 23 (0.5.9) is the other side and should land together with this one.
+- REG-S1002: the pay frame already lets startup.rajatsir.com in (build.py ALLOWED and frame-ancestors); the startup coach's price rows are rupees only and no page names Bangladesh or a US$ coaching price. The Rajat Sir page itself (direct Razorpay fallback, its own prices) is in the rajatsir-site repository.
+- Not changed: prices, payment flow, webhooks, PAY_VIA_CONSOLE, CLAIM_HOLD, TEST_MODE and every other switch, secrets, the refund wording and the Terms page.
+- Tests: `test/console-currency.test.js` (new), `test/credit-order-busy.test.js` (new), `test/payframe-allowlist.test.js` (two REG-S1002 checks added), `test/console.test.js` (reads the new field). Five fail before the change, all pass after (local bun 1.3.14).
+
 ## 0.3.4 - 23 Dec 2026 (WO-04b, owner answer A: the Terms page gives the same refund sentence; NOT deployed)
 In plain words: after 0.3.3 the refund page and the Terms page disagreed. The Terms page section 5 said "there is no refund after payment". It now gives the same one sentence as the refund page: "A cancelled or unused amount stays with your account as credit for 365 days; a wrong or double charge is refunded in full."
 - Point ids: P1-REFUND-ONE (Terms page part), REG-S0611 (refund page version line).
