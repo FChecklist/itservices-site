@@ -2,6 +2,16 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.4.0 - 24 Dec 2026 (second mail route through Cloudflare Email, shipped OFF; NOT deployed)
+In plain words: all mail here goes through Resend, whose monthly quota ran out once (20 Nov 2026). A second route through Cloudflare Email is now in the code. It is off. Only the owner can switch it on.
+- Switch: the flag `MAIL_ROUTE_CF` must be exactly `1`, and the Pages secrets `CF_EMAIL_TOKEN` and `CF_ACCOUNT_ID` must be set. Secrets alone do not switch it on.
+- New `functions/_mail.js` is the one place that sends mail. The payment-test receipt and the owner's ledger report both use it.
+- With the route off, each mail is the same single Resend call as before. One difference: the report's `email_status` now keeps the refusal's status and error name, not Resend's own sentence (it can hold an address).
+- Ported from pull request 3 (built on an older branch, never merged). New here: the flag, and a permanent bounce from Cloudflare counts as not sent.
+- Not verified: no live call to Cloudflare or Resend was made. The privacy page still lists Cloudflare as host only (owner wording needed before switching on).
+- Not changed: any setting, secret, price, payment flow or page.
+- Tests: `test/mail-fallback.test.js` (new). Plan, settings and limits: `docs/MAIL-FALLBACK-2026-12-24.md`.
+
 ## 0.3.5 - 23 Dec 2026 (WO-20, owner answers D-02 A and D-11 A: console money per currency, the credit-order busy answer; NOT deployed)
 In plain words: the owner's console added rupees and US dollar cents together and showed the total with the rupee sign. It now shows each currency on its own (₹ and US$). The credit-order route now says, in its header, exactly which answer Moneypenny 0.5.9 treats as "busy, try again" (409 with the body {"error":"in_progress"}), and tests pin that a refusal never uses it.
 - Point ids: AUD-ITS-02 (fixed), AUD-XCH-01 (IT Services side: contract stated and pinned; this base has no busy state, see below), REG-S1002 (IT Services part already true; pinned by tests).
