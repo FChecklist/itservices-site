@@ -1,1 +1,1 @@
-{"name":"itservices-site","version":"0.3.5","released":"2026-12-23","notes":"Console shows money per currency (rupees and US$ never added); credit-order states the 409 in_progress contract Moneypenny 0.5.9 reads (WO-20, AUD-ITS-02, AUD-XCH-01, REG-S1002). Not deployed. See CHANGELOG.md."}
+{"name":"itservices-site","version":"0.4.0","released":"2026-12-24","notes":"Second mail route (Cloudflare Email) added, switched off; the owner turns it on with MAIL_ROUTE_CF=1 and two Pages secrets. Not deployed. See CHANGELOG.md."}
