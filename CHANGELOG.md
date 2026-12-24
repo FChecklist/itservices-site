@@ -12,6 +12,10 @@ In plain words: all mail here goes through Resend, whose monthly quota ran out o
 - Not changed: any setting, secret, price, payment flow or page.
 - Tests: `test/mail-fallback.test.js` (new). Plan, settings and limits: `docs/MAIL-FALLBACK-2026-12-24.md`.
 
+## Tests only - 23 Dec 2026 (no version change)
+
+- PR #15 (71c5b740): payment safeguard tests for the central webhook and reconcile (`test/webhook-safeguards.test.js`, `test/reconcile-fill-in.test.js`). Added to these notes on 24 Dec 2026.
+
 ## 0.3.5 - 23 Dec 2026 (WO-20, owner answers D-02 A and D-11 A: console money per currency, the credit-order busy answer; NOT deployed)
 In plain words: the owner's console added rupees and US dollar cents together and showed the total with the rupee sign. It now shows each currency on its own (₹ and US$). The credit-order route now says, in its header, exactly which answer Moneypenny 0.5.9 treats as "busy, try again" (409 with the body {"error":"in_progress"}), and tests pin that a refusal never uses it.
 - Point ids: AUD-ITS-02 (fixed), AUD-XCH-01 (IT Services side: contract stated and pinned; this base has no busy state, see below), REG-S1002 (IT Services part already true; pinned by tests).
