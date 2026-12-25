@@ -2,6 +2,12 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.4.1 - 25 Dec 2026 (pay frame: the DPDP app's two addresses added; NOT deployed)
+In plain words: the DPDP app's Billing page uses this site's payment window. Its two addresses are now on the pay frame's list of sites that may use it.
+- Changed (`build.py`): `https://dpdp.veridian-aios.com` and `https://app.veridian-aios.com` added to `ALLOWED` in `payframe/pay.js` and to `frame-ancestors` of `/payframe/*`.
+- Not changed: any other origin, page, price, payment flow, setting or secret.
+- Tests: `test/payframe-allowlist.test.js` (one DPDP check added).
+
 ## 0.4.0 - 24 Dec 2026 (second mail route through Cloudflare Email, shipped OFF; NOT deployed)
 In plain words: all mail here goes through Resend, whose monthly quota ran out once (20 Nov 2026). A second route through Cloudflare Email is now in the code. It is off. Only the owner can switch it on.
 - Switch: the flag `MAIL_ROUTE_CF` must be exactly `1`, and the Pages secrets `CF_EMAIL_TOKEN` and `CF_ACCOUNT_ID` must be set. Secrets alone do not switch it on.
