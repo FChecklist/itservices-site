@@ -36,6 +36,17 @@ describe("pay frame: parents that may open it", () => {
   });
 });
 
+// Project IT Services, v0.4.1, 25 Dec 2026. The DPDP app (repository veridian-dpdp) serves its Billing page from these two
+// addresses and opens this frame there, so each one has to be in both lists.
+describe("pay frame: DPDP app", () => {
+  for (const o of ["https://dpdp.veridian-aios.com", "https://app.veridian-aios.com"]) {
+    test(`${o} is in ALLOWED and in frame-ancestors, exactly once each`, () => {
+      expect(allowed().filter((x) => x === o)).toHaveLength(1);
+      expect(ancestors().filter((x) => x === o)).toHaveLength(1);
+    });
+  }
+});
+
 // REG-S1002 (RS-8, owner answer D-11 A, 23 Dec 2026), the IT Services part: the pay link lets startup.rajatsir.com in (above), and this
 // repository holds no US$ price for Rajat Sir (so none can be shown to a payer from Bangladesh): the coach's price rows are rupees only.
 // The Rajat Sir page itself (its direct Razorpay fallback and its own price text) is in the rajatsir-site repository, not here.
