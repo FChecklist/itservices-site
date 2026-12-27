@@ -22,9 +22,8 @@ export async function onRequestPost({ request, env }) {
   if (cur !== "INR" && cur !== "USD") return json({ error: "bad currency" }, 400);
   const product = String(b.product ?? "").slice(0, 60), plan = String(b.plan ?? "").slice(0, 60), ref = String(b.payment_ref ?? "").slice(0, 60);
   if (!product || !plan || !ref) return json({ error: "product, plan and payment_ref are required" }, 400);
-  // 0.3.3 (CHG-ITS-20261220-W3W4): credit orders must go through /api/pay/credit-order, which claims the payment_ref and is covered by the
-  // unique index (migration 0016). A moneypenny_credits row written here would be inside that index, and a second insert with the same payment_ref
-  // would be silently ignored (INSERT OR IGNORE) while its Razorpay order went unrecorded. So this route refuses the product instead.
+  // 0.3.3 (CHG-ITS-20261220-W3W4): credit orders must go through /api/pay/credit-order, which claims the payment_ref in the table
+  // credit_order_claim (migration 0016; there is no unique index on pay_order). A row written here would skip that claim. So this route refuses the product instead.
   // UNCHECKED here: whether any caller (Moneypenny) still sends this product to this route. Nothing in this repository shows it.
   // trimmed and lower-cased before the check, so a padded or differently cased value is refused too (test: "order.js refuses product moneypenny_credits (also padded or in another case)")
   if (product.trim().toLowerCase() === "moneypenny_credits") return json({ error: "this product is not sold through this route" }, 400);

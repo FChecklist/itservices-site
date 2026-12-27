@@ -16,6 +16,9 @@ export async function onRequestPost({ request, env }) {
   if (!res.ok) return json(out, res.status);
   const order = await env.DB.prepare("SELECT site_payment_ref, payer_email, game_id, txn_id FROM pay_order WHERE rzp_order_id=? AND site=?").bind(String(b.razorpay_order_id), site.host).first();
   if (!order) return json({ error: "unknown order for this site" }, 404);
-  return json({ ok: true, paid: out.paid === true, status: out.status ?? null, razorpay_order_id: out.razorpay_order_id, razorpay_payment_id: out.razorpay_payment_id, amount_minor: out.amount_minor, currency: out.currency, payment_ref: order.site_payment_ref, order_payer_email: order.payer_email, game_id: order.game_id ?? null, txn_id: order.txn_id ?? null });
+  // Same rule as the push to Moneypenny (_mnp.js): a refunded or disputed payment does not add credits; a person decides (docs/REFUNDS.md).
+  const bad = await env.DB.prepare("SELECT (SELECT refunded_minor FROM payment WHERE rzp_payment_id=?) rf, (SELECT COUNT(*) FROM dispute WHERE rzp_payment_id=?) dp").bind(out.razorpay_payment_id, out.razorpay_payment_id).first();
+  const held = (bad?.rf ?? 0) > 0 || (bad?.dp ?? 0) > 0;
+  return json({ ok: true, paid: out.paid === true && !held, status: held ? "refunded_or_disputed" : out.status ?? null, razorpay_order_id: out.razorpay_order_id, razorpay_payment_id: out.razorpay_payment_id, amount_minor: out.amount_minor, currency: out.currency, payment_ref: order.site_payment_ref, order_payer_email: order.payer_email, game_id: order.game_id ?? null, txn_id: order.txn_id ?? null });
 }
 export const onRequest = () => new Response("Not found", { status: 404 });

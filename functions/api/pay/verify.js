@@ -18,7 +18,7 @@ export async function onRequestPost({ request, env }) {
   let p;
   try { p = await rzpFetch(env, `/payments/${pid}`); } catch (e) { return json({ error: String(e.message ?? e).slice(0, 200) }, 502); }
   if (p.order_id !== oid || p.amount !== order.amount_minor || p.currency !== order.currency) return json({ error: "payment does not match the order" }, 409);
-  if (p.status === "authorized") { try { p = await rzpFetch(env, `/payments/${pid}/capture`, { method: "POST", body: JSON.stringify({ amount: order.amount_minor, currency: order.currency }) }); } catch { /* re-read below */ } }
+  if (p.status === "authorized") { try { p = await rzpFetch(env, `/payments/${pid}/capture`, { method: "POST", body: JSON.stringify({ amount: order.amount_minor, currency: order.currency }) }); } catch { try { p = await rzpFetch(env, `/payments/${pid}`); } catch { /* keep the first answer */ } } } // another call may have captured it first
   const paid = p.status === "captured";
   const now = Date.now();
   await env.DB.prepare(`INSERT INTO payment(rzp_payment_id,rzp_order_id,site,stream,plan,product,product_type,product_ref,site_payment_ref,payer_user,payer_email,payer_phone,currency,amount_minor,method,status,is_international,notes,created_ms,captured_ms,updated_ms,fee_minor,tax_minor,txn_id,bank,wallet,card_network,card_type,card_last4,card_issuer,vpa_masked,rrn,acquirer_json,is_test)

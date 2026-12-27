@@ -138,6 +138,15 @@ describe("credit-verify: the facts Moneypenny needs", () => {
     rzp.set("pay_G1", captured({ amount: 100 }));
     expect((await call(verifyRoute, verifyBody())).status).toBe(409);
   });
+  test("a refunded or disputed payment answers paid: false, like the push path", async () => {
+    rzp.set("pay_G1", captured());
+    await call(verifyRoute, verifyBody());
+    d.raw.query("UPDATE payment SET refunded_minor=100 WHERE rzp_payment_id='pay_G1'").run();
+    expect(await (await call(verifyRoute, verifyBody())).json()).toMatchObject({ paid: false, status: "refunded_or_disputed" });
+    d.raw.query("UPDATE payment SET refunded_minor=0 WHERE rzp_payment_id='pay_G1'").run();
+    d.raw.query("INSERT INTO dispute(rzp_dispute_id, rzp_payment_id, amount_minor) VALUES('disp_1','pay_G1',239900)").run();
+    expect((await (await call(verifyRoute, verifyBody())).json()).paid).toBe(false);
+  });
   test("safe to call again", async () => {
     rzp.set("pay_G1", captured());
     await call(verifyRoute, verifyBody());
