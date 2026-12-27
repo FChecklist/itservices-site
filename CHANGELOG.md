@@ -2,6 +2,17 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.3.1.2 - 27 Dec 2026
+
+Built (not yet deployed). Change CHG-ITS-20261227-001. No migration.
+
+- `/paytest/` has a second button, Pay US$1 (test). `POST /api/pay/paytest` takes `currency` `"INR"` (also when left out) or `"USD"`; the amount is fixed by the server at 100 minor units. Any other value is refused.
+- Only the payment test takes US$ this way. No other product, price, key, mode or payment setting changed.
+
+## 0.3.1.1 - 25 Dec 2026
+
+Live. The pay frame also allows the two DPDP app addresses (PR 23). Recorded in this branch on 27 Dec 2026.
+
 ## 0.3.1 - 8 Dec 2026
 
 Built (not yet deployed). Audit defect D2 (owner rule: no agree tick boxes or Accept buttons anywhere).

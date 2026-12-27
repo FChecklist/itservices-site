@@ -187,18 +187,19 @@ PAGES["terms/index.html"] = doc("Terms and Conditions", f"Terms for using the we
 
 # ---------------------------------------------------------------- the ₹1 payment test (owner order 14 Oct 2026). The order and the check run in functions/api/pay/paytest*.js; the page script is static/paytest.js.
 PAGES["paytest/index.html"] = head(f"Test a payment (₹1) · {CO}", f"Pay ₹1 to see how paying works at {CO}. It buys nothing, and a receipt comes to your e-mail.", "/paytest/", "noindex, follow") + f'''<main id="main"><div class="pt"><h1>Test a payment</h1>
-<p class="lead">Pay <b>₹1</b> to see how paying works here. It buys nothing. A receipt comes to your e-mail.</p>
+<p class="lead">Pay <b>₹1</b> or <b>US$1</b> to see how paying works here. It buys nothing. A receipt comes to your e-mail.</p>
 <div class="pt-card"><form id="pt-form" novalidate>
 <label for="pt-name">Your name</label><input id="pt-name" type="text" autocomplete="name" maxlength="80" required>
 <label for="pt-email">Your e-mail (the receipt comes here)</label><input id="pt-email" type="email" autocomplete="email" maxlength="120" required>
 <div id="pt-msg" class="pt-msg" role="status" aria-live="polite" hidden></div>
 <button id="pt-go" class="pt-go" type="submit">Pay ₹1 (test)</button>
-<p class="pt-small">This ₹1 test buys nothing and is not refunded. Read the <a href="/terms/">Terms and Conditions</a> and the <a href="/refund/">Refund Policy</a>.</p>
+<button id="pt-go-usd" class="pt-go" type="button">Pay US$1 (test)</button>
+<p class="pt-small">A ₹1 or US$1 test buys nothing and is not refunded. Read the <a href="/terms/">Terms and Conditions</a> and the <a href="/refund/">Refund Policy</a>.</p>
 <p class="pt-small">Safe payment by Razorpay to {CO}. Your card or UPI details are never seen here.</p>
 <noscript><p class="pt-msg bad">This page needs JavaScript to open the payment window.</p></noscript></form></div>
 <div id="pt-done" class="pt-card pt-done" hidden tabindex="-1"><div class="tick" aria-hidden="true">&#10003;</div><h2>Payment received. The test worked.</h2>
-<p>You paid ₹1. Nothing was bought and nothing else will happen.</p><p class="pt-ref">Receipt number: <span id="pt-ref"></span></p><p class="pt-small" id="pt-mail"></p>
-<button id="pt-again" class="pill solid" type="button">Test again</button></div></div></main><script src="/paytest.js?v=0.3.1" defer></script>''' + foot()
+<p>You paid <span id="pt-paid">₹1</span>. Nothing was bought and nothing else will happen.</p><p class="pt-ref">Receipt number: <span id="pt-ref"></span></p><p class="pt-small" id="pt-mail"></p>
+<button id="pt-again" class="pill solid" type="button">Test again</button></div></div></main><script src="/paytest.js?v=0.3.1.2" defer></script>''' + foot()
 
 PAGES["offline/index.html"] = head(f"You are offline · {CO}", "You are offline. Please check your internet connection and try again.", "/offline/", "noindex, follow") + '''<main id="main"><div class="doc"><h1>You are offline</h1><p class="intro">Please check your internet connection and try again. Pages you have already opened still open without internet. Payments need internet.</p><p><a class="pill solid" href="/">Home</a></p></div></main>''' + foot()
 

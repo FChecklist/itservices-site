@@ -1,4 +1,5 @@
-/* The ₹1 payment test of IT Services by Rajat Agarwal. A real payment that buys nothing. The order and the check of the payment are done by this site's own service
+/* Project IT_SERVICES, version 0.3.1.2, change CHG-ITS-20261227-001, 27 Dec 2026: US$1 button added.
+   The ₹1 or US$1 payment test of IT Services by Rajat Agarwal. A real payment that buys nothing. The order and the check of the payment are done by this site's own service
    (/api/pay/paytest and /api/pay/paytest-verify); Razorpay's own window takes the payment. Nothing is stored in this browser. */
 (function () {
   var $ = function (id) { return document.getElementById(id); };
@@ -8,7 +9,7 @@
   var form = $("pt-form"), go = $("pt-go"), msg = $("pt-msg"), done = $("pt-done"), busy = false;
   if (!form) return;
   var say = function (t, kind) { msg.textContent = t || ""; msg.className = "pt-msg" + (t ? " " + (kind || "bad") : ""); msg.hidden = !t; };
-  var sync = function () { go.disabled = busy; go.setAttribute("aria-disabled", String(go.disabled)); };
+  var sync = function () { go.disabled = busy; go.setAttribute("aria-disabled", String(go.disabled)); if (usdGo) { usdGo.disabled = busy; usdGo.setAttribute("aria-disabled", String(busy)); } };
   var post = function (path, body) {
     return fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || "Something went wrong. Please try again."); e.status = r.status; throw e; } return j; });
@@ -22,8 +23,10 @@
       document.head.appendChild(s);
     });
   };
+  var usdGo = $("pt-go-usd"); // the second button: the same test, paid in US$
   var finish = function (r) {
     form.hidden = true; done.hidden = false;
+    $("pt-paid").textContent = r.currency === "USD" ? "US$1" : "₹1"; // say what was really paid, as the server reports it
     $("pt-ref").textContent = r.txn_id || "";
     $("pt-mail").textContent = r.receipt === "emailed" ? "The receipt was also e-mailed to you." : "Your receipt will be e-mailed to you shortly.";
     done.focus();
@@ -37,14 +40,17 @@
   };
   sync();
   $("pt-again").addEventListener("click", function () { done.hidden = true; form.hidden = false; say(""); sync(); $("pt-name").focus(); });
-  form.addEventListener("submit", function (e) {
-    e.preventDefault(); if (busy) return;
+  // One routine for both buttons, so the rupee and the dollar test cannot drift apart.
+  var pay = function (currency, button, label) {
+    if (busy) return;
     var name = $("pt-name").value.trim(), email = $("pt-email").value.trim();
     if (name.length < 2) return say("Please enter your name.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return say("Please enter a valid e-mail address.");
-    busy = true; sync(); say("Opening the payment window...", "info"); go.textContent = "Please wait...";
-    var reset = function () { busy = false; go.textContent = "Pay ₹1 (test)"; sync(); };
-    post("/api/pay/paytest", { name: name, email: email, consent: true, from: from }).then(function (o) {
+    busy = true; sync(); say("Opening the payment window...", "info"); button.textContent = "Please wait...";
+    var reset = function () { busy = false; button.textContent = label; sync(); };
+    var order = { name: name, email: email, consent: true, from: from };
+    if (currency === "USD") order.currency = currency; // the rupee request is sent exactly as before
+    post("/api/pay/paytest", order).then(function (o) {
       return loadRazorpay().then(function () {
         var rz = new window.Razorpay({
           key: o.keyId, order_id: o.orderId, amount: o.amount_minor, currency: o.currency, name: "IT Services by Rajat Agarwal", description: "Payment test (buys nothing)",
@@ -56,5 +62,8 @@
         say(""); rz.open();
       });
     }).catch(function (er) { say(er.message); reset(); });
-  });
+  };
+  // Pressing Enter in the form means the rupee button, as before.
+  form.addEventListener("submit", function (e) { e.preventDefault(); pay("INR", go, "Pay ₹1 (test)"); });
+  if (usdGo) usdGo.addEventListener("click", function () { pay("USD", usdGo, "Pay US$1 (test)"); });
 })();
