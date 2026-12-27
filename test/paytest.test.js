@@ -359,6 +359,17 @@ describe("the US$1 test", () => {
     const b = await paidTest({ currency: "INR" }, body);
     expect((await confirmPaytest(env, confirmBody(b.order, b.pay))).status).toBe(409);
   });
+  test("the owner report lists rupee and US$ tests apart and never adds them", async () => {
+    const at = Date.UTC(2026, 9, 14, 8, 0, 0);
+    const add = (id, currency) => d.raw.query("INSERT INTO payment(rzp_payment_id,site,status,product_type,plan,is_test,test_from,currency,amount_minor,created_ms,captured_ms,updated_ms) VALUES(?,?,'paid','payment_test','payment_test',1,'COA',?,100,?,?,?)").run(id, ITS_HOST, currency, at, at, at);
+    add("pay_I1", "INR"); add("pay_U1", "USD"); add("pay_U2", "USD");
+    const rep = await buildReport(env, "monthly", at + 3600_000);
+    const lines = rep.markdown.split("## B. Payment tests")[1].split("\n## ")[0].split("\n").filter((l) => l.includes("| COA |"));
+    expect(lines.length).toBe(2);
+    expect(lines[0]).toContain("| 1 | 0 | ₹1.00 |");
+    expect(lines[1]).toContain("| 2 | 0 | US$2.00 |");
+    expect(lines[1]).not.toContain("₹");
+  });
   test("the US$1 button sends currency USD and leaves the rupee button as it was", async () => {
     const { readFileSync } = await import("node:fs");
     const els = {}, sent = [];

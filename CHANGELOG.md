@@ -7,6 +7,7 @@ Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/vers
 Built (not yet deployed). Change CHG-ITS-20261227-001. No migration.
 
 - `/paytest/` has a second button, Pay US$1 (test). `POST /api/pay/paytest` takes `currency` `"INR"` (also when left out) or `"USD"`; the amount is fixed by the server at 100 minor units. Any other value is refused.
+- Owner ledger report: the payment tests table has one row per currency, and US$ amounts are printed as US$ everywhere in the report.
 - Only the payment test takes US$ this way. No other product, price, key, mode or payment setting changed.
 
 ## 0.3.1.1 - 25 Dec 2026
