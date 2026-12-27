@@ -34,3 +34,14 @@ describe("pay frame: parents that may open it", () => {
     expect(src).toContain("frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
   });
 });
+
+// Project IT Services, v0.4.1, 25 Dec 2026. The DPDP app (repository veridian-dpdp) serves its Billing page from these two
+// addresses and opens this frame there, so each one has to be in both lists.
+describe("pay frame: DPDP app", () => {
+  for (const o of ["https://dpdp.veridian-aios.com", "https://app.veridian-aios.com"]) {
+    test(`${o} is in ALLOWED and in frame-ancestors, exactly once each`, () => {
+      expect(allowed().filter((x) => x === o)).toHaveLength(1);
+      expect(ancestors().filter((x) => x === o)).toHaveLength(1);
+    });
+  }
+});
