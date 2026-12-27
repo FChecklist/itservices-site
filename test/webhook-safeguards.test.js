@@ -137,21 +137,28 @@ describe("gap 1: a wrong x-razorpay-signature", () => {
 });
 
 describe("gap 2: the same event id twice, and the table event_seen", () => {
-  test("TODAY: event_seen is never written, so a repeated event id is processed AGAIN and only the upserts keep the ledger at one row; the website is told twice", async () => {
+  test("a filed and passed-on event id is remembered: the repeat is answered 'duplicate' and the website is not told twice", async () => {
     const ev = captured("evt_dup_1");
     const first = await send(ev), second = await send(ev);
     expect(first.status).toBe(200);
-    expect(second.status).toBe(200);
-    expect(await second.text()).not.toContain("duplicate"); // the 'duplicate' answer in _central.js is never reached in practice
-    expect(count("event_seen")).toBe(0);                    // nothing in the code inserts into this table
-    expect(count("payment")).toBe(1);                       // ON CONFLICT upsert: still one payment
+    expect(await second.json()).toEqual({ ok: true, duplicate: "evt_dup_1" });
+    expect(count("event_seen")).toBe(1);
+    expect(count("payment")).toBe(1);
     expect(row("SELECT status, amount_minor, fee_minor, refunded_minor, captured_ms FROM payment")).toEqual({ status: "paid", amount_minor: 239900, fee_minor: 5660, refunded_minor: 0, captured_ms: T0 * 1000 });
-    expect(calls().length).toBe(2);                         // the website gets the duplicate too, so it must be safe to receive one twice
-    expect(rows("SELECT rzp_event_id, forward_status FROM webhook_log")).toEqual([{ rzp_event_id: "evt_dup_1", forward_status: 200 }, { rzp_event_id: "evt_dup_1", forward_status: 200 }]);
+    expect(calls().length).toBe(1);
+  });
+
+  test("a failed pass-on is not remembered, so Razorpay's retry reaches the website", async () => {
+    hooks.down = true;
+    expect((await send(captured("evt_retry_1"))).status).toBe(502);
+    expect(count("event_seen")).toBe(0);
+    hooks.down = false;
+    expect((await send(captured("evt_retry_1"))).status).toBe(200);
+    expect(calls().length).toBe(1);
   });
 
   test("the reading side works if a row ever exists: an event id already in event_seen is answered 'duplicate', not filed, not passed on, not logged", async () => {
-    d.raw.query("INSERT INTO event_seen(rzp_event_id, first_ms, event, site) VALUES('evt_seen_1', 1, 'payment.captured', ?)").run(SITE); // by hand: no code path does this
+    d.raw.query("INSERT INTO event_seen(rzp_event_id, first_ms, event, site) VALUES('evt_seen_1', 1, 'payment.captured', ?)").run(SITE);
     const res = await send(captured("evt_seen_1"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, duplicate: "evt_seen_1" });

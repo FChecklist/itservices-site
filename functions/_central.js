@@ -92,8 +92,12 @@ export async function handleRazorpayWebhook(request, env, defaultSite) {
   }
   const evId = request.headers.get("x-razorpay-event-id");
   if (db && evId) { try { if (await db.prepare("SELECT 1 FROM event_seen WHERE rzp_event_id=?").bind(evId).first()) return reply({ ok: true, duplicate: evId }, 200); } catch { /* process it */ } }
-  if (db) { try { await upsertPayment(db, now, ev, site, ev?.created_at ? ev.created_at * 1000 : now); const rf = ev?.payload?.refund?.entity; if (rf) await upsertRefund(db, rf, site); const dp = ev?.payload?.dispute?.entity; if (dp) await upsertDispute(db, dp, site); const st = ev?.payload?.settlement?.entity; if (st) await upsertSettlement(db, st); const tp = ev?.payload?.payment?.entity; if (tp?.id && site === ITS_HOST && (tp.status === "captured" || ev.event === "payment.captured")) await sendTestReceipt(env, db, tp.id, now); if (tp?.id && site === MNP_HOST && (tp.status === "captured" || ev.event === "payment.captured")) await queueCredit(env, db, tp.id, now); } catch (e) { await record(db, now, ev, true, "ledger error: " + String(e).slice(0, 120), site, null); } }
-  return passOn(db, now, ev, true, site, raw, sig, "passed on", evId);
+  let filed = !!db;
+  if (db) { try { await upsertPayment(db, now, ev, site, ev?.created_at ? ev.created_at * 1000 : now); const rf = ev?.payload?.refund?.entity; if (rf) await upsertRefund(db, rf, site); const dp = ev?.payload?.dispute?.entity; if (dp) await upsertDispute(db, dp, site); const st = ev?.payload?.settlement?.entity; if (st) await upsertSettlement(db, st); const tp = ev?.payload?.payment?.entity; if (tp?.id && site === ITS_HOST && (tp.status === "captured" || ev.event === "payment.captured")) await sendTestReceipt(env, db, tp.id, now); if (tp?.id && site === MNP_HOST && (tp.status === "captured" || ev.event === "payment.captured")) await queueCredit(env, db, tp.id, now); } catch (e) { filed = false; await record(db, now, ev, true, "ledger error: " + String(e).slice(0, 120), site, null); } }
+  const res = await passOn(db, now, ev, true, site, raw, sig, "passed on", evId);
+  // Remember the event id only once it is filed AND the website has answered well, so a retry after any failure is processed again.
+  if (filed && evId && res.ok) { try { await db.prepare("INSERT OR IGNORE INTO event_seen(rzp_event_id, first_ms, event, site) VALUES(?,?,?,?)").bind(evId, now, ev?.event ?? null, site).run(); } catch { /* a repeat is then processed again, as before */ } }
+  return res;
 }
 
 async function passOn(db, now, ev, verified, site, raw, sig, label, evHeader) {

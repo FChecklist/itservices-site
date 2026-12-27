@@ -2,6 +2,11 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## Unreleased - 28 Dec 2026 (ITS-03, 05, 06, 16, 19 and the refund runbook; NOT deployed)
+- A webhook event id is remembered after it is filed and passed on, so a repeat is answered once.
+- `verify` reads the payment again when a capture call fails. `credit-verify` answers `paid: false` for a refunded or disputed payment, as the push path does.
+- Docs and a comment: settings names, the Moneypenny lookup in `docs/REFUNDS.md`.
+
 ## 0.4.2 - 27 Dec 2026 (CHG-ITS-20261220-W3W4, brought onto 0.4.1: credit order claim table, timeouts, kill switch, dead-row list; NOT deployed)
 Pull request 14 (built as 0.3.3 on 20 Dec, never merged) re-based on current master. Deploy order: apply migration `0016_credit_order_claim.sql` BEFORE this code is deployed (AUD-ITS-18). The line numbers and test counts below were written on 20 Dec for the 0.3.3 head and were not re-measured.
 
