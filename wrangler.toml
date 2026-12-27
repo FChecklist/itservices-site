@@ -26,3 +26,7 @@ database_id = "9f4773a5-19e2-4890-8029-94bb0a369035"
 # The owner may set it (here, or as a Pages variable), for example a temporary {"100":100} pack for a one rupee test. Remove it again afterwards.
 # [vars]
 # CREDIT_PACKS = '{"100":100}'
+
+# Second mail route (Cloudflare Email), OFF. Only the owner switches it on (docs/MAIL-FALLBACK-2026-12-24.md).
+# It needs the flag below set to exactly "1" (under [vars] here, or as a Pages variable) AND the Pages secrets CF_EMAIL_TOKEN and CF_ACCOUNT_ID.
+# MAIL_ROUTE_CF = "1"

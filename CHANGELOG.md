@@ -2,7 +2,8 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
-## 0.3.3 - 20 Dec 2026 (CHG-ITS-20261220-W3W4: credit order claim table, timeouts, kill switch, dead-row list; NOT deployed, NOT merged)
+## 0.4.2 - 27 Dec 2026 (CHG-ITS-20261220-W3W4, brought onto 0.4.1: credit order claim table, timeouts, kill switch, dead-row list; NOT deployed)
+Pull request 14 (built as 0.3.3 on 20 Dec, never merged) re-based on current master. Deploy order: apply migration `0016_credit_order_claim.sql` BEFORE this code is deployed (AUD-ITS-18). The line numbers and test counts below were written on 20 Dec for the 0.3.3 head and were not re-measured.
 
 What changed (file:line in this repository):
 - A credit payment_ref is claimed by one plain INSERT into the new table `credit_order_claim` (migration `0016_credit_order_claim.sql`, additive: one table, no index on `pay_order`). Only the primary-key clash on that table means "held by another call"; any other database error is rethrown (`functions/api/pay/credit-order.js:87`, `:90`).
@@ -49,6 +50,50 @@ Tests: `test/credit-order-claim-dead-rows.test.js` (33 tests). CI runs `bun test
 Checked on code commit edee575660009815b761c1fa8f5f641db2aaff3b: push run 50662949219 and pull request run 50662954378 succeeded. Manual run 50662959371 (base_proof and mutation): test job success (171 pass, 0 fail, 11 files, 849 expect() calls); mutation job success (A 1, B 3, C 2, D 1, E 6; all detected); base-proof job failed only because ci.yml still expected 12 pass and 27 fail and an older title list; its log shows 9 pass and 24 fail.
 
 Not deployed. Pre-deploy steps: `docs/CREDIT-ORDER-CLAIM-AND-DEAD-ROWS.md`, section 4.
+
+## 0.4.1 - 25 Dec 2026 (pay frame: the DPDP app's two addresses added; NOT deployed)
+In plain words: the DPDP app's Billing page uses this site's payment window. Its two addresses are now on the pay frame's list of sites that may use it.
+- Changed (`build.py`): `https://dpdp.veridian-aios.com` and `https://app.veridian-aios.com` added to `ALLOWED` in `payframe/pay.js` and to `frame-ancestors` of `/payframe/*`.
+- Not changed: any other origin, page, price, payment flow, setting or secret.
+- Tests: `test/payframe-allowlist.test.js` (one DPDP check added).
+
+## 0.4.0 - 24 Dec 2026 (second mail route through Cloudflare Email, shipped OFF; NOT deployed)
+In plain words: all mail here goes through Resend, whose monthly quota ran out once (20 Nov 2026). A second route through Cloudflare Email is now in the code. It is off. Only the owner can switch it on.
+- Switch: the flag `MAIL_ROUTE_CF` must be exactly `1`, and the Pages secrets `CF_EMAIL_TOKEN` and `CF_ACCOUNT_ID` must be set. Secrets alone do not switch it on.
+- New `functions/_mail.js` is the one place that sends mail. The payment-test receipt and the owner's ledger report both use it.
+- With the route off, each mail is the same single Resend call as before. One difference: the report's `email_status` now keeps the refusal's status and error name, not Resend's own sentence (it can hold an address).
+- Ported from pull request 3 (built on an older branch, never merged). New here: the flag, and a permanent bounce from Cloudflare counts as not sent.
+- Not verified: no live call to Cloudflare or Resend was made. The privacy page still lists Cloudflare as host only (owner wording needed before switching on).
+- Not changed: any setting, secret, price, payment flow or page.
+- Tests: `test/mail-fallback.test.js` (new). Plan, settings and limits: `docs/MAIL-FALLBACK-2026-12-24.md`.
+
+## Tests only - 23 Dec 2026 (no version change)
+
+- PR #15 (71c5b740): payment safeguard tests for the central webhook and reconcile (`test/webhook-safeguards.test.js`, `test/reconcile-fill-in.test.js`). Added to these notes on 24 Dec 2026.
+
+## 0.3.5 - 23 Dec 2026 (WO-20, owner answers D-02 A and D-11 A: console money per currency, the credit-order busy answer; NOT deployed)
+In plain words: the owner's console added rupees and US dollar cents together and showed the total with the rupee sign. It now shows each currency on its own (₹ and US$). The credit-order route now says, in its header, exactly which answer Moneypenny 0.5.9 treats as "busy, try again" (409 with the body {"error":"in_progress"}), and tests pin that a refusal never uses it.
+- Point ids: AUD-ITS-02 (fixed), AUD-XCH-01 (IT Services side: contract stated and pinned; this base has no busy state, see below), REG-S1002 (IT Services part already true; pinned by tests).
+- Changed: `functions/api/console/data.js` answers `revenue: { INR, USD }` per site (one SQL total per site and currency) in place of the single `revenueMinor`; `static/console.js` adds each currency only to itself and shows "₹2,399 · US$ 34". `functions/api/pay/credit-order.js`: header comment only (route behaviour unchanged).
+- AUD-XCH-01: the claim-wait branch that gives 409 {"error":"in_progress"} is in the open pull request 14 (its line 116), not on master. `test/credit-order-busy.test.js` checks that any such answer is exactly that body and status and only in the claim-wait branch, so it also guards pull request 14 once that lands on top of this version. Moneypenny pull request 23 (0.5.9) is the other side and should land together with this one.
+- REG-S1002: the pay frame already lets startup.rajatsir.com in (build.py ALLOWED and frame-ancestors); the startup coach's price rows are rupees only and no page names Bangladesh or a US$ coaching price. The Rajat Sir page itself (direct Razorpay fallback, its own prices) is in the rajatsir-site repository.
+- Not changed: prices, payment flow, webhooks, PAY_VIA_CONSOLE, CLAIM_HOLD, TEST_MODE and every other switch, secrets, the refund wording and the Terms page.
+- Tests: `test/console-currency.test.js` (new), `test/credit-order-busy.test.js` (new), `test/payframe-allowlist.test.js` (two REG-S1002 checks added), `test/console.test.js` (reads the new field). Five fail before the change, all pass after (local bun 1.3.14).
+
+## 0.3.4 - 23 Dec 2026 (WO-04b, owner answer A: the Terms page gives the same refund sentence; NOT deployed)
+In plain words: after 0.3.3 the refund page and the Terms page disagreed. The Terms page section 5 said "there is no refund after payment". It now gives the same one sentence as the refund page: "A cancelled or unused amount stays with your account as credit for 365 days; a wrong or double charge is refunded in full."
+- Point ids: P1-REFUND-ONE (Terms page part), REG-S0611 (refund page version line).
+- Changed (`build.py`): Terms section 5, the words ": there is no refund after payment" and "A wrong or double charge is refunded." are replaced by the sentence; the rest of section 5 and every other line of the Terms page are unchanged (its own version line "Version 1.1 · Effective 29 October 2026" too). The refund page version line reads "Version 3.1" (was 3.0).
+- Not changed: the refund page effective date still reads "29 October 2026". It should be the deploy date, which is not known, and this build has no step that fills a date at build or deploy time. It must be set by hand at deploy (owner words needed). Section 3 (Custom software) of the refund page is unchanged (owner answer A: keep). Other "not refunded" wording (refund section 2.6, the ₹1 payment test page and its e-mail) is unchanged and raised as owner questions in the pull request.
+- Tests: `test/refund-page.test.js` adds five checks (the sentence in Terms section 5, "no refund after payment" on no built page, the same sentence on both pages and no "with the game", Version 3.1, the Devanagari mark first on the Terms page). Four fail before the change, all pass after. Full suite: 190 pass, 0 fail (local bun 1.3.14).
+
+## 0.3.3 - 23 Dec 2026 (WO-04, owner answer D-06 A: one refund sentence; refund page wording only, NOT deployed)
+In plain words: the refund page said "no refund is given". It now gives the owner's one refund sentence, in the form for services that are not games: "A cancelled or unused amount stays with your account as credit for 365 days; a wrong or double charge is refunded in full."
+- Point ids: REG-S0611, P1-REFUND-ONE (this repository's refund page), REG-S1740 (IT Services part).
+- Changed (`build.py`, `/refund/` only): the opening lines no longer say "there is no refund after payment" and carry the sentence; the at-a-glance table cell "No refund" is the sentence; section 2.3 is headed "After payment" (": no refund" removed) and its text is the sentence in place of "Once the payment is made, no refund is given, and a paid order cannot be cancelled for money back."
+- Not changed: every other line of the refund page (sections 1, 2.1, 2.2, 2.4 to 2.8, 3 and 4, and the version line "Version 3.0 · Effective 29 October 2026"), the Terms page (its section 5 still says "there is no refund after payment": owner question in the pull request), all other pages, payment code, prices and switches.
+- Owner wording still needed: section 3 (Custom software) does not fit either sentence; it is unchanged and a DRAFT is in the pull request.
+- Tests: `test/refund-page.test.js` (the exact sentence three times, no "no refund" in any case, no "with the game", the Devanagari mark first in the body). Fails before the change, passes after. Full suite: 185 pass, 0 fail (local bun 1.3.14).
 
 ## 0.3.2 - 18 Dec 2026 (PAY-FIX-1, finding C2: who calls the credit outbox run; comment and docs only, NOT deployed; second audit fix: comment corrected)
 In plain words: a captured payment is credited only when this route is called. The route had no caller in this repository. This version does not change the route. It says who calls it now.

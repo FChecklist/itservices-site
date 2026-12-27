@@ -73,7 +73,7 @@ describe("the data", () => {
       const r = await getData(c); expect(r.status).toBe(200);
       const j = await r.json();
       expect(j.tambola.games.made).toBe(7);
-      const tam = j.sites.find((x) => x.host === "corporate-tambola.pages.dev"); expect(tam.paidOrders).toBe(1); expect(tam.revenueMinor).toBe(239900);
+      const tam = j.sites.find((x) => x.host === "corporate-tambola.pages.dev"); expect(tam.paidOrders).toBe(1); expect(tam.revenue).toEqual({ INR: 239900 });
       expect(j.payers.map((p) => p.email)).toEqual(["boss@acme.com"]); // the Rs 1 payment test is not a customer
       expect(j.payers[0].phone).toBe("+919800000000");
       const withKey = seen.filter(([, k]) => k); expect(withKey.length).toBe(1); expect(withKey[0][0]).toContain("corporatetambola.com/api/owner/stats");

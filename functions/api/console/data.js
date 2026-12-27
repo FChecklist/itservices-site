@@ -1,7 +1,8 @@
+// Project: IT_SERVICES | Version: 0.3.5 | Change ID: CHG-ITS-20261223-WO20 | Date: 2026-12-23 | Purpose: console data; money per currency (AUD-ITS-02).
 import { signedIn, reply } from "../../_console.js";
 import { FACTS } from "../../_facts.js";
 // GET /api/console/data (signed-in owner only): everything the private console shows, in one answer.
-//   sites     every website: name, live version (its /version.json), tests, paid orders and money from the central ledger
+//   sites     every website: name, live version (its /version.json), tests, paid orders and money from the central ledger (revenue: one total per currency)
 //   tambola   Corporate Tambola's own numbers (its /api/owner/stats, read with a key only this site holds)
 //   payers    who paid (e-mail, mobile if the payment carried one), newest first; this is the only place a contact is shown
 const timed = async (url, init = {}, ms = 4000) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { return await fetch(url, { ...init, signal: c.signal }); } finally { clearTimeout(t); } };
@@ -10,8 +11,13 @@ export async function onRequestGet({ request, env }) {
   if (!(await signedIn(request, env, now))) return reply({ error: "Not found" }, 404);
   const db = env.DB;
   const sites = (await db.prepare("SELECT host, name, active FROM site ORDER BY host").all()).results ?? [];
-  const money = (await db.prepare("SELECT site, SUM(status='paid' AND is_test=0) AS paid, SUM(status='failed') AS failed, SUM(CASE WHEN status='paid' AND is_test=0 THEN amount_minor ELSE 0 END) AS revenue_minor, MAX(captured_ms) AS last_ms FROM payment GROUP BY site").all().catch(() => ({ results: [] }))).results ?? [];
+  const money = (await db.prepare("SELECT site, SUM(status='paid' AND is_test=0) AS paid, SUM(status='failed') AS failed, MAX(captured_ms) AS last_ms FROM payment GROUP BY site").all().catch(() => ({ results: [] }))).results ?? [];
   const byHost = Object.fromEntries(money.map((m) => [m.site, m]));
+  // AUD-ITS-02: money is totalled per currency. amount_minor is paise for INR and cents for USD, so adding the two gives a wrong number.
+  // Each site gets { INR: paise, USD: cents } (only the currencies it was paid in); payment tests and unpaid rows are not counted.
+  const sums = (await db.prepare("SELECT site, currency, SUM(amount_minor) AS minor FROM payment WHERE status='paid' AND is_test=0 GROUP BY site, currency").all().catch(() => ({ results: [] }))).results ?? [];
+  const revenueOf = {};
+  for (const r of sums) (revenueOf[r.site] ??= {})[String(r.currency ?? "").toUpperCase() || "unknown"] = Number(r.minor ?? 0);
   const live = async (host) => {
     const f = FACTS.sites[host]; if (!f?.url) return null;
     try {
@@ -24,7 +30,7 @@ export async function onRequestGet({ request, env }) {
   };
   const lives = await Promise.all(sites.map((s) => live(s.host)));
   const out = sites.map((s, i) => ({ host: s.host, name: FACTS.sites[s.host]?.name ?? s.name, url: FACTS.sites[s.host]?.url ?? null, active: !!s.active, live: lives[i], tests: FACTS.sites[s.host]?.tests ?? null,
-    paidOrders: byHost[s.host]?.paid ?? 0, failedOrders: byHost[s.host]?.failed ?? 0, revenueMinor: byHost[s.host]?.revenue_minor ?? 0, lastPaid: byHost[s.host]?.last_ms ? new Date(byHost[s.host].last_ms).toISOString() : null }));
+    paidOrders: byHost[s.host]?.paid ?? 0, failedOrders: byHost[s.host]?.failed ?? 0, revenue: revenueOf[s.host] ?? {}, lastPaid: byHost[s.host]?.last_ms ? new Date(byHost[s.host].last_ms).toISOString() : null }));
   let tambola = { error: "not connected" };
   if (env.OWNER_STATS_KEY) {
     try { const r = await timed(env.TAMBOLA_STATS_URL || "https://corporatetambola.com/api/owner/stats", { headers: { "x-owner-stats-key": env.OWNER_STATS_KEY } }, 8000); tambola = r.ok ? await r.json() : { error: "Tambola answered " + r.status }; }

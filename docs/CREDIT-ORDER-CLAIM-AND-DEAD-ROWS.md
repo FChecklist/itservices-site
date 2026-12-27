@@ -1,6 +1,6 @@
 # Credit orders: the claim table, limits, deploy, rollback, and the dead-row list
 
-Project IT_SERVICES | Version 0.3.3 | Change ID CHG-ITS-20261220-W3W4 | 20 Dec 2026 | **NOT DEPLOYED, NOT MERGED**
+Project IT_SERVICES | Version 0.3.3 | Change ID CHG-ITS-20261220-W3W4 | 20 Dec 2026 | **NOT DEPLOYED** (brought onto 0.4.1 as 0.4.2 on 27 Dec 2026; line numbers below are from the 20 Dec head)
 
 Line references are `file:line` in this repository and name the file they refer to. "Base" means commit a11a5ec. Items marked UNVERIFIED cannot be checked from this repository.
 
@@ -51,7 +51,7 @@ A takeover during step 3 means the takeover owner records its order. Our insert 
 
 ## 4. Deploy and rollback
 
-**Deploy.** Migration `0016_credit_order_claim.sql` is additive: it creates the table `credit_order_claim` and nothing else (no index on `pay_order`, no change to `pay_order`). It can be applied before or after the 0.3.3 code, and old code ignores the table. Then deploy 0.3.3. `static/version.json` says "Not deployed" and `released: null` today (`static/version.json:1`); the deploy commit edits it. CI does not cover that edit.
+**Deploy.** Migration `0016_credit_order_claim.sql` is additive: it creates the table `credit_order_claim` and nothing else (no index on `pay_order`, no change to `pay_order`). Apply it BEFORE the code (0.4.2) is deployed: the new code needs the table for every credit order. Old code ignores the table. `static/version.json` says "Not deployed" and `released: null` today (`static/version.json:1`); the deploy commit edits it. CI does not cover that edit.
 
 **Rollback.** Deploy the old code. The table is then unused and harmless. `DROP TABLE IF EXISTS credit_order_claim;` is optional. No index is dropped, so no step depends on the kill switch reaching a running instance.
 

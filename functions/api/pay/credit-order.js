@@ -19,6 +19,15 @@ import { json, readJson, authSite, rzpFetch, razorpayReady, txnIdOf, MNP_HOST } 
 //   - the first call still runs after about 5 s: HTTP 409 and no order;
 //   - the first call failed (its claim was deleted), or its claim is older than 2 minutes and is taken over: a NEW Razorpay order.
 // The payer e-mail is fixed HERE and kept on the order (pay_order.payer_email). credit-verify reports that stored e-mail, not one typed into the card window.
+//
+// Safe to call twice with the same payment_ref: the same Razorpay order comes back (a retry never makes a second order).
+// How Moneypenny reads the answers (AUD-XCH-01; Moneypenny 0.5.9, src/itservices-rail.js `inProgress`; Change CHG-ITS-20261223-WO20, 2026-12-23):
+//   - 409 {"error":"in_progress"} (exactly this body) means "another call is still opening this order": Moneypenny waits and asks again later.
+//     This route may give that answer ONLY for a state a retry can change (a claim held by another call: the claim-wait branch below).
+//   - every other 409 (for example "this payment_ref was used for a different order"), and 400, 401, 403, 404 and 422, are final: a retry cannot
+//     change them, so Moneypenny sends the order to its dead letters at once. Never give the in_progress text to a refusal.
+//   - 502 and 503 are waits on Moneypenny's side too. test/credit-order-busy.test.js pins all of this.
+// The payer e-mail is fixed HERE and kept on the order; credit-verify and the webhook report this one, never one typed into the card window later.
 // Moneypenny's live inr_packs (credits -> paise). The owner may override with the CREDIT_PACKS variable (JSON), for example {"100":100} for a one rupee test.
 const DEFAULT_PACKS = { "3400": 239900, "5100": 349900, "6700": 469900, "8400": 589900, "10100": 709900, "16900": 1179900, "25300": 1769900, "42100": 2949900 };
 // US$ list (owner decision 6 Dec 2026, the one price table housie common.js TB.PACKS): credits -> cents. Override: CREDIT_PACKS_USD (JSON). No GST on US$.

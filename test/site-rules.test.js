@@ -178,8 +178,9 @@ describe("the 139 mark in every e-mail the site sends", () => {
     expect(mailProblems(r.html.replace(DEVANAGARI, "139"), r.text).length).toBeGreaterThan(0);
     expect(mailProblems(r.html, r.text.replace(DEVANAGARI, "139")).length).toBeGreaterThan(0);
   });
-  test("every place in the code that sends mail through Resend builds its body from a template that carries the mark", () => {
-    const senders = files().filter((p) => /\.(js|mjs)$/.test(p) && !p.startsWith("test/") && /api\.resend\.com/.test(textOf(p)));
+  test("every place in the code that sends mail builds its body from a template that carries the mark", () => {
+    // functions/_mail.js only carries a mail that its caller built, so the rule is checked on every caller of sendMail (and on any other file that names a mail provider).
+    const senders = files().filter((p) => /\.(js|mjs)$/.test(p) && !p.startsWith("test/") && p !== "functions/_mail.js" && /api\.resend\.com|email\/sending\/send|\bsendMail\(/.test(textOf(p)));
     expect(senders.length).toBeGreaterThan(0);
     for (const p of senders) { const t = textOf(p); const uses = /MARK139_MAIL|receiptOf|buildReport/.test(t); expect([p, uses]).toEqual([p, true]); }
   });
