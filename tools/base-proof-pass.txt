@@ -1,0 +1,9 @@
+a captured game order on the Moneypenny host with a payer e-mail is filed by the sweep, as before this change
+a captured game order on the Moneypenny host with a payer e-mail is filed by the webhook, as before this change
+a credit order with an empty e-mail is not filed
+a repeat after the first call returns the same order, marked repeat, and makes no second Razorpay order
+a repeat with a different amount under the same payment_ref is refused with 409 (for a recorded order)
+only the exact value 1 pauses: '0' and 'true' do not
+order.js still opens an ordinary game order (nothing else changed)
+the answer for a valid new order keeps its shape: ok, txn_id, keyId, orderId, amount_minor, currency
+unpaused (switch not set to 1) opens the order as before
