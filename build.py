@@ -112,7 +112,7 @@ PAGES["contact/index.html"] = doc("Contact", f"How to reach {CO}: phone, email a
 <h2>4. Payments</h2><p>Online payments are processed by the payment partner Razorpay. Your card number is never seen or kept here. For anything about a payment, write with the payment reference.</p>''')
 
 # ---------------------------------------------------------------- refund and delivery (generic: names no product; rewritten 29 Oct 2026)
-EFF2 = "29 October 2026"
+EFF2 = "28 December 2026"
 # 23 Dec 2026, v0.3.4, WO-04b (owner answer A): the refund page is Version 3.1 because its refund wording changed in 0.3.3.
 # The effective date should be the deploy date, which is not known yet, and nothing in this build fills a date at build or
 # deploy time, so the date is left as it was. It must be set to the deploy date by hand when the owner deploys.
