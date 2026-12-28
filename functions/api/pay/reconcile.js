@@ -25,6 +25,7 @@ export async function onRequestPost({ request, env }) {
         seen++; rz.set(p.id, p);
         if (p.status !== "captured" && p.status !== "refunded") continue;
         let site = p.notes?.site;
+        if (!site && p.order_id) site = (await env.DB.prepare("SELECT site FROM pay_order WHERE rzp_order_id=?").bind(p.order_id).first())?.site; // our own order record
         if (!site) site = (await env.DB.prepare("SELECT site FROM payment WHERE rzp_payment_id=?").bind(p.id).first())?.site; // filed earlier under a website
         const cl = claims[p.id];
         if (!site && cl && typeof cl.site === "string" && sites.has(cl.site) && typeof cl.ref === "string") { site = cl.site; p.notes = { ...(Array.isArray(p.notes) ? {} : p.notes ?? {}), site: cl.site, payment_ref: cl.ref }; }
