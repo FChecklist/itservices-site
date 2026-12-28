@@ -16,7 +16,12 @@ function listOf(v, def) {
   try { const p = typeof v === "string" ? JSON.parse(v) : v; return p && typeof p === "object" && !Array.isArray(p) ? p : null; }
   catch { return null; }
 }
-const packsOf = (env, cur) => (cur === "USD" ? listOf(env.CREDIT_PACKS_USD, DEFAULT_PACKS_USD) : listOf(env.CREDIT_PACKS, DEFAULT_PACKS));
+// Version 0.3.1.3, CHG-ITS-20261228-002: the two variables above are read ONLY when CREDIT_PACKS_ON is exactly "1". Without it the built-in prices apply,
+// whatever the variables hold, so a value already stored on the project cannot change a price just because new code is deployed.
+const packsOf = (env, cur) => {
+  const on = env.CREDIT_PACKS_ON === "1";
+  return cur === "USD" ? listOf(on ? env.CREDIT_PACKS_USD : undefined, DEFAULT_PACKS_USD) : listOf(on ? env.CREDIT_PACKS : undefined, DEFAULT_PACKS);
+};
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,24}$/;
 export async function onRequestPost({ request, env }) {
   const b = await readJson(request);

@@ -2,6 +2,17 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.3.1.3 - 28 Dec 2026
+
+Built (not yet deployed). Change CHG-ITS-20261228-002. No migration.
+
+- `CREDIT_PACKS` and `CREDIT_PACKS_USD` are read only when `CREDIT_PACKS_ON` is exactly `1`. Without it the built-in prices apply, as live today. Set the flag only when a price override is wanted.
+- A webhook notice whose payment has empty tags is filed and passed on by its order's tags, else by our own order record. Before, it went to the default website.
+- An existing row moves to another website only when our own order record names that website; its empty order details are filled in at the same time.
+- A website that was only guessed (nothing named it) and refuses a notice with 400, 404 or 422 is logged and Razorpay is answered 200. Named websites and server errors are retried as before.
+- Owner ledger report: new table of notices a website did not accept.
+- The 30-minute comparison with Razorpay also looks at our own order record for a payment without a website tag.
+
 ## 0.3.1.2 - 27 Dec 2026
 
 Built (not yet deployed). Change CHG-ITS-20261227-001. No migration.
