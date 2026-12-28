@@ -1,4 +1,5 @@
-// The Rs 1 payment test of the central website (/paytest/). A REAL Razorpay order of Rs 1 (INR) that buys nothing, so anyone can see that paying and the receipt work.
+// Project IT_SERVICES. Version 0.3.1.2. Change CHG-ITS-20261227-001. Date 27 Dec 2026. Purpose: a US$1 payment test next to the rupee one.
+// The payment test of the central website (/paytest/). A REAL Razorpay order of Rs 1 (INR) or US$1 (USD) that buys nothing, so anyone can see that paying and the receipt work.
 // - Nothing is sold: the order is filed in the central ledger (B) with product 'payment_test' and is_test = 1, txn_id ITS-<test payment id>.
 // - It is left out of revenue, tax, commission and the website-to-central comparison (see migrations/0011_payment_test.sql); the owner report lists it on its own line.
 // - The buyer must tick the Terms-and-refund box (K3) first; the server refuses an order without it and records the box with its version and time.
@@ -8,6 +9,8 @@ import { upsertPayment } from "./_central.js";
 import { sendTestReceipt } from "./_testmail.js";
 
 export const TEST_AMOUNT_MINOR = 100;
+// The only two currencies of the test. In both, 100 minor units is one whole unit (Rs 1 or US$1). The server fixes the amount; the browser only picks the currency.
+export const TEST_CURRENCIES = ["INR", "USD"];
 export const CONSENT_VERSION = "K3-2026-10-14";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const clean = (v, max) => String(v ?? "").replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
@@ -20,10 +23,13 @@ export function parseStart(b) {
   const name = clean(b.name, 80), email = clean(b.email, 120).toLowerCase();
   if (name.length < 2) return { error: "Please enter your name.", status: 400 };
   if (!EMAIL.test(email)) return { error: "Please enter a valid e-mail address.", status: 400 };
-  return { ok: true, name, email, from: testFromOf(b.from) };
+  // No currency in the request means rupees, as before. Anything else than the two above is refused, so nobody is charged in a currency they did not pick.
+  const currency = b.currency === undefined ? "INR" : b.currency;
+  if (!TEST_CURRENCIES.includes(currency)) return { error: "Please choose ₹1 or US$1.", status: 400 };
+  return { ok: true, name, email, from: testFromOf(b.from), currency };
 }
 
-/** Step 1: opens the Rs 1 Razorpay order. */
+/** Step 1: opens the Rs 1 or US$1 Razorpay order. */
 export async function startPaytest(env, body, now = Date.now()) {
   const v = parseStart(body);
   if (!v.ok) return v;
@@ -36,11 +42,11 @@ export async function startPaytest(env, body, now = Date.now()) {
   const ref = "pt_" + hex(crypto.getRandomValues(new Uint8Array(6))), txn = txnIdOf(ITS_HOST, ref);
   const notes = { site: ITS_HOST, stream: "sales", product: "payment_test", plan: "payment_test", variation: "payment_test", payment_ref: ref, txn_id: txn, is_test: "1", test_from: v.from, consent_v: CONSENT_VERSION, user: v.name };
   let order;
-  try { order = await rzpFetch(env, "/orders", { method: "POST", body: JSON.stringify({ amount: TEST_AMOUNT_MINOR, currency: "INR", receipt: ref, notes }) }); }
+  try { order = await rzpFetch(env, "/orders", { method: "POST", body: JSON.stringify({ amount: TEST_AMOUNT_MINOR, currency: v.currency, receipt: ref, notes }) }); }
   catch (e) { return { error: "The payment service said: " + String(e.message ?? e).slice(0, 160), status: 502 }; }
   await env.DB.prepare("INSERT OR IGNORE INTO pay_order(rzp_order_id,site,stream,product,plan,site_payment_ref,payer_user,payer_email,currency,amount_minor,status,created_ms,txn_id,is_test,test_from,consent_ms,consent_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-    .bind(order.id, ITS_HOST, "sales", "payment_test", "payment_test", ref, v.name, v.email, "INR", TEST_AMOUNT_MINOR, "created", now, txn, 1, v.from, now, CONSENT_VERSION).run();
-  return { ok: true, txn_id: txn, payment_ref: ref, keyId: env.RAZORPAY_KEY_ID, orderId: order.id, amount_minor: TEST_AMOUNT_MINOR, currency: "INR", from: v.from, prefill: { name: v.name, email: v.email } };
+    .bind(order.id, ITS_HOST, "sales", "payment_test", "payment_test", ref, v.name, v.email, v.currency, TEST_AMOUNT_MINOR, "created", now, txn, 1, v.from, now, CONSENT_VERSION).run();
+  return { ok: true, txn_id: txn, payment_ref: ref, keyId: env.RAZORPAY_KEY_ID, orderId: order.id, amount_minor: TEST_AMOUNT_MINOR, currency: v.currency, from: v.from, prefill: { name: v.name, email: v.email } };
 }
 
 /** Step 2: the buyer's browser reports a paid test; we check Razorpay's signature AND ask Razorpay what really happened, file it, and send the receipt once. */
