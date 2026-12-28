@@ -112,13 +112,13 @@ PAGES["contact/index.html"] = doc("Contact", f"How to reach {CO}: phone, email a
 <h2>4. Payments</h2><p>Online payments are processed by the payment partner Razorpay. Your card number is never seen or kept here. For anything about a payment, write with the payment reference.</p>''')
 
 # ---------------------------------------------------------------- refund and delivery (generic: names no product; rewritten 29 Oct 2026)
-EFF2 = "28 December 2026"
-# 23 Dec 2026, v0.3.4, WO-04b (owner answer A): the refund page is Version 3.1 because its refund wording changed in 0.3.3.
-# The effective date should be the deploy date, which is not known yet, and nothing in this build fills a date at build or
-# deploy time, so the date is left as it was. It must be set to the deploy date by hand when the owner deploys.
-# (EFF2 is also the Terms page date, and VER2 is also the Shipping page line, so neither is changed: the refund page gets its own line.)
+EFF2 = "29 October 2026"  # the Shipping page date; unchanged
+# 23 Dec 2026, v0.3.4, WO-04b (owner answer A): the refund page is Version 3.1 and the Terms Version 1.1 because their refund
+# wording changed. Those two pages only are effective from the release date of that wording, 28 December 2026. Nothing in this
+# build fills a date at build or deploy time, so this is set by hand; no other page date changes.
+EFF_REFUND_WORDING = "28 December 2026"
 VER2 = f"Version 3.0 · Effective {EFF2} · {TERMS_LINK}"
-VER_REFUND = f"Version 3.1 · Effective {EFF2} · {TERMS_LINK}"
+VER_REFUND = f"Version 3.1 · Effective {EFF_REFUND_WORDING} · {TERMS_LINK}"
 
 # 23 Dec 2026, v0.3.3, WO-04 (owner answer D-06 A): the owner's one refund sentence, with "with the game" replaced by "with your account"
 # because these are software services, not games. It replaces "no refund" in the opening lines, the table and section 2.3; nothing else changed.
@@ -181,7 +181,7 @@ PAGES["privacy/index.html"] = doc("Privacy Policy", f"How {CO} collects, uses an
 # ---------------------------------------------------------------- terms
 # 23 Dec 2026, v0.3.4, WO-04b (owner answer A): section 5 now carries the same one refund sentence as the refund page, in place of
 # "there is no refund after payment" and "A wrong or double charge is refunded." Nothing else on the Terms page changed.
-PAGES["terms/index.html"] = doc("Terms and Conditions", f"Terms for using the website and services of {CO}.", "/terms/", f"Version 1.1 · Effective {EFF2}",
+PAGES["terms/index.html"] = doc("Terms and Conditions", f"Terms for using the website and services of {CO}.", "/terms/", f"Version 1.1 · Effective {EFF_REFUND_WORDING}",
   "These terms cover this website, online payments and the software services. A written quotation for a custom job adds the details of that job. Indian law applies.",
   f'''<h2>1. Who is who and what these terms cover</h2><p>These terms are between you and {CO}, the trade name of {OWNER}, an individual in India, based in {e(WHERE)}. They apply to this website, to online payments and to the software services provided. If a written quotation for a custom job differs from these terms on a point, the quotation prevails for that job.</p>
 <h2>2. Using the website</h2><p>You may read and use this website for lawful purposes. Do not try to break, overload or gain unauthorised access to it, and do not copy it in a way that suggests it is yours.</p>
