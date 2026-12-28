@@ -1,1 +1,1 @@
-{"name":"itservices-site","version":"0.3.1.2","released":"2026-12-27","notes":"The payment test page also offers a US$1 test. Nothing else changed from 0.3.1.1."}
+{"name":"itservices-site","version":"0.3.1.3","released":null,"notes":"Payment notices are filed by the website tag of their order when the payment has none. Not deployed."}
