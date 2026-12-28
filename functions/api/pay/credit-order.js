@@ -8,7 +8,7 @@ import { json, readJson, authSite, rzpFetch, razorpayReady, txnIdOf, MNP_HOST } 
 // Safe to call twice with the same payment_ref: the same Razorpay order comes back (a retry never makes a second order).
 // The payer e-mail is fixed HERE and kept on the order; credit-verify and the webhook report this one, never one typed into the card window later.
 // Moneypenny's live inr_packs (credits -> paise). The owner may override with the CREDIT_PACKS variable (JSON), for example {"100":100} for a one rupee test.
-const DEFAULT_PACKS = { "3400": 239900, "5100": 349900, "6700": 469900, "8400": 589900, "10100": 709900, "16900": 1179900, "25300": 1769900, "42100": 2949900 };
+export const DEFAULT_PACKS = { "3400": 239900, "5100": 349900, "6700": 469900, "8400": 589900, "10100": 709900, "16900": 1179900, "25300": 1769900, "42100": 2949900 };
 // US$ list (owner decision 6 Dec 2026, the one price table housie common.js TB.PACKS): credits -> cents. Override: CREDIT_PACKS_USD (JSON). No GST on US$.
 export const DEFAULT_PACKS_USD = { "3400": 3400, "5100": 5100, "6700": 6700, "8400": 8400, "10100": 10100, "16900": 16900, "25300": 25300, "42100": 42100 };
 function listOf(v, def) {

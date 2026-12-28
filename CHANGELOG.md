@@ -2,6 +2,14 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.3.1.4 - 28 Dec 2026
+
+Built (not yet deployed). Change CHG-ITS-20261228-003. No migration.
+
+- `wrangler.toml` now lists `CREDIT_PACKS_ON`, `CREDIT_PACKS` and `CREDIT_PACKS_USD` as plain variables. The normal packs are unchanged (a test compares them with the built-in prices). The one addition is a 100 credit pack (Rs 1 / US$1) for the owner's payment tests.
+- Before the first deploy of this version: if any of these three names was saved on the Cloudflare project as a secret, delete it there, or the deploy refuses the duplicate name.
+- The pay window also opens for `console.townhall-records.com`.
+
 ## 0.3.1.3 - 28 Dec 2026
 
 Built (not yet deployed). Change CHG-ITS-20261228-002. No migration.
