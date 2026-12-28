@@ -22,8 +22,10 @@ binding = "ANALYTICS_LUCIFER"
 database_name = "lucifer-analytics"
 database_id = "9f4773a5-19e2-4890-8029-94bb0a369035"
 
-# Credit pack price list for /api/pay/credit-order (credits -> amount in minor units, INR). Unset = Moneypenny's live inr_packs, built into the code.
-# The owner may set it (here, or as a Pages variable), for example a temporary {"100":100} pack for a one rupee test. Remove it again afterwards.
-# Neither CREDIT_PACKS nor CREDIT_PACKS_USD is read unless CREDIT_PACKS_ON = "1" is set too.
-# [vars]
-# CREDIT_PACKS = '{"100":100}'
+# Credit pack price list for /api/pay/credit-order (credits -> amount in minor units; INR paise and US$ cents). PLAIN values on purpose, so anyone can read and audit them.
+# Version 0.3.1.4, CHG-ITS-20261228-003: the normal packs are the same prices as built into the code; the only addition is the 100 credit test pack (Rs 1 / US$1) for the
+# owner's payment tests. test/credit-packs-vars.test.js fails if a normal pack here ever differs from the built-in price. Remove the "100" entries when testing is done.
+[vars]
+CREDIT_PACKS_ON = "1"
+CREDIT_PACKS = '{"100":100,"3400":239900,"5100":349900,"6700":469900,"8400":589900,"10100":709900,"16900":1179900,"25300":1769900,"42100":2949900}'
+CREDIT_PACKS_USD = '{"100":100,"3400":3400,"5100":5100,"6700":6700,"8400":8400,"10100":10100,"16900":16900,"25300":25300,"42100":42100}'
