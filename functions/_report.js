@@ -1,4 +1,5 @@
 import { rzpFetch, MARK139_MAIL, MARK139_TEXT } from "./_lib.js";
+import { refundsDue, REFUND_STEPS } from "./_refunds.js";
 // The owner's ledger report for A (Razorpay), B (this central ledger) and C (each website's own ledger): revenue, expense, profit and loss.
 // Built from the database and Razorpay's API only; nothing is typed in. Returns { subject, markdown, html }.
 const IST = 19800_000;
@@ -22,6 +23,11 @@ export async function buildReport(env, kind, now = Date.now()) {
   const nameOf = Object.fromEntries(sites.map((s) => [s.host, s.name]));
   const sections = [];
   const add = (title, note, tbl) => sections.push({ title, note, tbl });
+
+  // ---- money the owner must send back (double charges), first so it is seen -----
+  const due = await refundsDue(db);
+  add("REFUND DUE: money to send back (you must do this in Razorpay)", due.length ? REFUND_STEPS : "No double charge is waiting for a refund.",
+    table(["Website", "Payment id", "Razorpay order", "Amount to refund", "Paid on", "Why"], due.map((r) => [nameOf[r.site] ?? r.site, r.rzp_payment_id, r.rzp_order_id ?? "", money(r.due_minor / 100, r.currency), r.captured_ms ? istDate(r.captured_ms) : "", r.why])));
 
   // ---- B: central ledger -------------------------------------------------------
   const lines = ((await db.prepare("SELECT site, currency, line_type, ROUND(SUM(amount),2) AS amt, COUNT(*) AS n FROM pnl_lines WHERE date_ms >= ? AND date_ms < ? GROUP BY site, currency, line_type").bind(P.from, P.to).all()).results ?? []);
@@ -82,7 +88,7 @@ export async function buildReport(env, kind, now = Date.now()) {
   const rec = (await db.prepare("SELECT * FROM recon_run ORDER BY id DESC LIMIT 1").first());
   add("Last comparison with Razorpay", "Runs every 30 minutes.", table(["Run at", "Razorpay payments seen", "Filed now", "Without website", "Missing in Razorpay", "Amount differences", "Duplicates"], rec ? [[istStamp(rec.run_ms), String(rec.razorpay_seen), String(rec.filed), String(JSON.parse(rec.unassigned || "[]").length), String(JSON.parse(rec.missing_in_razorpay || "[]").length), String(JSON.parse(rec.amount_mismatch || "[]").length), String(JSON.parse(rec.duplicate_paid || "[]").length)]] : []));
 
-  const title = `Ledger report (${kind}) - ${P.label} - IT SERVICES BY RAJAT AGARWAL`;
+  const title = (due.length ? `REFUND DUE (${due.length}) - ` : "") + `Ledger report (${kind}) - ${P.label} - IT SERVICES BY RAJAT AGARWAL`;
   const markdown = MARK139_TEXT + `# ${title}\n\nGenerated ${istStamp(now)}. Owner only. A = Razorpay, B = central ledger of IT Services by Rajat Agarwal, C = each website's own ledger.\n\n` + sections.map((s) => `## ${s.title}\n\n_${s.note}_\n\n${md(s.tbl)}\n`).join("\n");
   const htmlOut = `<div style="font:14px Arial,sans-serif;max-width:900px;padding-top:10px">${MARK139_MAIL}<h2>${esc(title)}</h2><p style="color:#555">Generated ${esc(istStamp(now))}. Owner only. A = Razorpay, B = central ledger of IT Services by Rajat Agarwal, C = each website's own ledger.</p>` + sections.map((s) => `<h3>${esc(s.title)}</h3><p style="color:#555;margin:2px 0 8px"><i>${esc(s.note)}</i></p>${html(s.tbl)}`).join("") + "</div>";
   return { subject: title, markdown, html: htmlOut, period: P };

@@ -2,6 +2,15 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.3.1.5 - 29 Dec 2026
+
+Built (not yet deployed). Change CHG-ITS-20261229-001. No migration. Owner decision: a customer charged twice is refunded in full.
+
+- No money is moved automatically. The owner's ledger report (the e-mail that is already sent) now starts with "REFUND DUE" listing each payment to refund in the Razorpay dashboard, with the steps; the subject says how many.
+- A second payment that Moneypenny refuses or answers as a double charge stays `dead` in `credit_outbox` (no credits), so the existing scheduled-run failure notice fires until it is refunded in full, then stops.
+- Deploy this before Moneypenny 0.5.19.
+- Rollback: redeploy 0.3.1.4. No database change.
+
 ## 0.3.1.4 - 28 Dec 2026
 
 Built (not yet deployed). Change CHG-ITS-20261228-003. No migration.
