@@ -2,6 +2,16 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## Live line 0.3.1.1 to 0.3.1.5 - records note (29 Dec 2026, docs only, no version change)
+
+The deployed site is built from the branch `live/itservices-0.3.1.2`, not from this branch, so these versions are numbered on that line and its own CHANGELOG has the full text. Dates and ids are from the ops-register release rows; a value not recorded there is marked unverified.
+
+- 0.3.1.1 (25 Dec 2026): pay frame allows the two DPDP app addresses (PR 23). Commit ab1cce6, deploy 5038709e, rollback af5bea92.
+- 0.3.1.2 (28 Dec 2026): `/paytest/` offers a US$1 test next to the Rs 1 test (PR 26, change CHG-ITS-20261227-001). Commit 6da8816, deploy d24cb62b, rollback 5038709e. Webhook-seen check and Townhall pay-frame address (PR 29) went out as deploy 381b26c3 with the version file not bumped.
+- 0.3.1.3 (28 Dec 2026): webhook notices filed by the order's website tag (PR 31, change CHG-ITS-20261228-002). Deploy id: unverified.
+- 0.3.1.4 (28 Dec 2026): test packs for the owner's payment tests, pay window for the Townhall console (PR 32, change CHG-ITS-20261228-003). Commit 29b2b33, deploy a19e57cd, rollback 24b1eee1.
+- 0.3.1.5 (29 Dec 2026): double charges listed for a full refund, no credits (PR 33, change CHG-ITS-20261229-001). Deploy status: unverified.
+
 ## Unreleased - 28 Dec 2026 (ITS-03, 05, 06, 16, 19 and the refund runbook; NOT deployed)
 - A webhook event id is remembered after it is filed and passed on, so a repeat is answered once.
 - `verify` reads the payment again when a capture call fails. `credit-verify` answers `paid: false` for a refunded or disputed payment, as the push path does.
