@@ -2,6 +2,9 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## Unreleased - 31 Dec 2026 (ITS-13; NOT deployed)
+- A dead credit row that a person has dealt with can be closed with `POST /api/pay/credit-outbox-run?close=<payment id>`, so the alert can clear without SQL. `?requeue=1` leaves refunded or disputed rows alone. No migration, no page or wording change.
+
 ## Unreleased - 28 Dec 2026 (ITS-03, 05, 06, 16, 19 and the refund runbook; NOT deployed)
 - A webhook event id is remembered after it is filed and passed on, so a repeat is answered once.
 - `verify` reads the payment again when a capture call fails. `credit-verify` answers `paid: false` for a refunded or disputed payment, as the push path does.
