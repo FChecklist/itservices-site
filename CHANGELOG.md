@@ -2,6 +2,9 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## Unreleased - 31 Dec 2026 (cancelled-payment sentence; NOT deployed)
+- Refund page (3.2) and Terms section 5 carry the owner's one cancelled-payment sentence (owner answer of 31 Dec 2026). Section 2.5 now counts the 365 days from the day of cancellation.
+
 ## Unreleased - 28 Dec 2026 (ITS-03, 05, 06, 16, 19 and the refund runbook; NOT deployed)
 - A webhook event id is remembered after it is filed and passed on, so a repeat is answered once.
 - `verify` reads the payment again when a capture call fails. `credit-verify` answers `paid: false` for a refunded or disputed payment, as the push path does.
