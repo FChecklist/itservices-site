@@ -15,8 +15,8 @@ const page = () => readFileSync(join(root, "dist/refund/index.html"), "utf8");
 // plain page text: tags removed and spaces folded, so a sentence split by markup or a line break is still found
 const textOf = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
-// The one sentence, word for word (owner's fixed sentence with "with the game" -> "with your account").
-const SENTENCE = "A cancelled or unused amount stays with your account as credit for 365 days; a wrong or double charge is refunded in full.";
+// The one cancelled-payment sentence (owner, 31 Dec 2026: the same sentence on every site; "game" reads "order" here).
+const SENTENCE = "If a paid order is cancelled before its start, the payment comes back as Moneypenny Credits in the same currency, valid for at least 365 days from the day of cancellation; a wrong or double charge is refunded in full.";
 
 test("the build works", () => { expect(built.status).toBe(0); });
 
@@ -74,8 +74,8 @@ test("the refund page and the Terms page carry the same refund sentence, and Ter
   expect(textOf(terms())).not.toContain("with the game");
 });
 
-test("the refund page version line reads Version 3.1, and the Shipping page keeps its own Version 3.0 line", () => {
-  expect(page()).toContain(`<p class="ver">Version 3.1 · Effective `);
+test("the refund page version line reads Version 3.2, and the Shipping page keeps its own Version 3.0 line", () => {
+  expect(page()).toContain(`<p class="ver">Version 3.2 · Effective `);
   expect(readFileSync(join(root, "dist/shipping/index.html"), "utf8")).toContain(`<p class="ver">Version 3.0 · Effective 29 October 2026 · `);
 });
 
