@@ -15,6 +15,10 @@ import { hmacHex, sha256, MNP_HOST } from "./_lib.js";
 const MIN = 60_000, MAX_ATTEMPTS = 10;
 const PATH = "/v1/game_pay/payment_confirmed";
 // the owner sees at most this many dead rows at once (keeps the answer short; the count is always exact)
+/* ITS-13: a dead row that a person has dealt with (for example refunded in Razorpay) can be closed. It stays in the table as 'dead' with this
+   mark, is never sent or requeued, and no longer raises the alert. No migration: the mark lives in last_error. */
+export const CLOSED = "closed_by_owner";
+const OPEN_DEAD = `status='dead' AND COALESCE(last_error,'') <> '${CLOSED}'`;
 const DEAD_LIST_MAX = 20;
 const mnpReady = (env) => !!(env.MNP_BASE_URL && env.MNP_KEY_ID && env.MNP_KEY_SECRET);
 // THE one filing rule, used by the sweep query, queueCredit, unfiled_total and the section 9 finder in the docs. Use it with the alias o (pay_order).
@@ -27,7 +31,7 @@ const CREDIT_ORDER_WHERE = `o.site = '${MNP_HOST}' AND o.payer_email IS NOT NULL
  *  (a network error), or Moneypenny's error code (at most 80 characters), or the HTTP status when the reply has no code. It is null after a 2xx,
  *  and also after a reply that is neither 2xx nor 4xx/5xx (for example a 3xx, which sets no error text). */
 export async function deadRowsOf(db) {
-  return (await db.prepare("SELECT rzp_payment_id, mp_order_id, last_error, attempts, created_ms, amount_minor, currency FROM credit_outbox WHERE status='dead' ORDER BY created_ms LIMIT ?").bind(DEAD_LIST_MAX).all()).results ?? [];
+  return (await db.prepare(`SELECT rzp_payment_id, mp_order_id, last_error, attempts, created_ms, amount_minor, currency FROM credit_outbox WHERE ${OPEN_DEAD} ORDER BY created_ms LIMIT ?`).bind(DEAD_LIST_MAX).all()).results ?? [];
 }
 
 /** Read-only status for the owner: counts by state, the dead rows, and unfiled_total. It changes nothing and sends nothing.
@@ -36,7 +40,9 @@ export async function creditOutboxStatus(db) {
   const counts = { pending: 0, sent: 0, dead: 0 };
   for (const r of (await db.prepare("SELECT status, COUNT(*) AS n FROM credit_outbox GROUP BY status").all()).results ?? []) counts[r.status] = r.n;
   const unfiled = (await db.prepare(`SELECT COUNT(*) AS n FROM payment p WHERE p.site=? AND p.status='paid' AND NOT EXISTS (SELECT 1 FROM credit_outbox c WHERE c.rzp_payment_id=p.rzp_payment_id) AND EXISTS (SELECT 1 FROM pay_order o WHERE o.rzp_order_id=p.rzp_order_id AND o.site=p.site AND ${CREDIT_ORDER_WHERE})`).bind(MNP_HOST).first())?.n ?? 0;
-  return { counts, dead_total: counts.dead, dead_rows: await deadRowsOf(db), unfiled_total: unfiled };
+  const closed = (await db.prepare("SELECT COUNT(*) AS n FROM credit_outbox WHERE status='dead' AND last_error=?").bind(CLOSED).first())?.n ?? 0;
+  counts.dead -= closed;
+  return { counts, closed_total: closed, dead_total: counts.dead, dead_rows: await deadRowsOf(db), unfiled_total: unfiled };
 }
 
 /** Moneypenny's signing rule: HMAC-SHA256(secret, [timestamp, nonce, METHOD, pathWithQuery, sha256hex(body), idempotencyKey].join("\n")). */
@@ -91,9 +97,11 @@ export async function deliverCredit(env, db, paymentId, now = Date.now()) {
 }
 
 /** The scheduled run: files any captured Moneypenny payment that never reached the outbox (a missed webhook), then delivers what is due. */
-export async function runCreditOutbox(env, db, now = Date.now(), limit = 25, { requeue = false } = {}) {
-  // A person has fixed the cause (key, clock, Moneypenny): give every dead row a fresh start. A refunded or disputed payment goes dead again at once.
-  if (requeue) await db.prepare("UPDATE credit_outbox SET status='pending', attempts=0, next_ms=?, last_error=NULL WHERE status='dead'").bind(now).run();
+export async function runCreditOutbox(env, db, now = Date.now(), limit = 25, { requeue = false, close = null } = {}) {
+  // ITS-13: close one dead row by its payment id. Only a dead row can be closed; a repeat changes nothing.
+  const closed = close ? (await db.prepare(`UPDATE credit_outbox SET last_error=? WHERE rzp_payment_id=? AND ${OPEN_DEAD}`).bind(CLOSED, close).run()).meta?.changes ?? 0 : 0;
+  // A person has fixed the cause (key, clock, Moneypenny): give every dead row a fresh start. A refunded or disputed payment can never be sent, so it is left as it is.
+  if (requeue) await db.prepare(`UPDATE credit_outbox SET status='pending', attempts=0, next_ms=?, last_error=NULL WHERE ${OPEN_DEAD} AND COALESCE(last_error,'') <> 'refunded_or_disputed'`).bind(now).run();
   // The sweep files a paid payment that the webhook never reached (queueCredit is called only by the webhook handler and by this sweep).
   // It selects only payments that queueCredit CAN file: the same filing rule (CREDIT_ORDER_WHERE). A stranded payment (no order at this host with a
   // payer e-mail, docs section 9) is never selected, so it cannot use up the limit. Oldest first, so a backlog drains in order.
@@ -121,7 +129,7 @@ export async function runCreditOutbox(env, db, now = Date.now(), limit = 25, { r
   }
   const due = (await db.prepare("SELECT rzp_payment_id id FROM credit_outbox WHERE status='pending' AND next_ms<=? ORDER BY next_ms LIMIT ?").bind(now, limit).all()).results ?? [];
   for (const d of due) { const r = await deliverCredit(env, db, d.id, now); if (r.sent) sent++; if (r.dead) dead++; }
-  const stuck = (await db.prepare("SELECT COUNT(*) n FROM credit_outbox WHERE status='dead'").first())?.n ?? 0;
+  const stuck = (await db.prepare(`SELECT COUNT(*) n FROM credit_outbox WHERE ${OPEN_DEAD}`).first())?.n ?? 0;
   // the list of dead rows is returned with the count, so the caller can see which payments need a person (the list does not select the payer e-mail column)
-  return { queued, due: due.length, sent, dead, errors, dead_total: stuck, dead_rows: await deadRowsOf(db) };
+  return { queued, due: due.length, sent, dead, errors, ...(close ? { closed } : {}), dead_total: stuck, dead_rows: await deadRowsOf(db) };
 }

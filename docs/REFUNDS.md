@@ -18,3 +18,5 @@ The run returns 503 `credit_push_dead` while any row is dead. Look at `credit_ou
 - `payer_mismatch`, `payment_mismatch` (amount or currency), `refunded_or_disputed`: a person decides (see above).
 - 401/403 are retried automatically (clock skew, key not yet set): fix the key or clock.
 After the cause is fixed: `POST /api/pay/credit-outbox-run?requeue=1` (header `x-reconcile-key`). A refunded or disputed payment goes dead again by design.
+
+Closing a row (ITS-13): once a dead row has been dealt with (for example the payment was refunded in Razorpay), call `POST /api/pay/credit-outbox-run?close=<payment id>` with the `x-reconcile-key` header. The row is kept, is never sent, and the alert clears when no other dead row is open. There is no route to reopen a closed row.
