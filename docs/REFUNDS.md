@@ -18,3 +18,10 @@ The run returns 503 `credit_push_dead` while any row is dead. Look at `credit_ou
 - `payer_mismatch`, `payment_mismatch` (amount or currency), `refunded_or_disputed`: a person decides (see above).
 - 401/403 are retried automatically (clock skew, key not yet set): fix the key or clock.
 After the cause is fixed: `POST /api/pay/credit-outbox-run?requeue=1` (header `x-reconcile-key`). A refunded or disputed payment goes dead again by design.
+
+## A double charge (from 0.3.1.5, owner decision 29 Dec 2026: refund in full)
+Money is never sent back automatically. The owner's ledger report starts with "REFUND DUE" and gives the payment id, the amount and the steps. No credits are given for the extra payment.
+- Moneypenny credit orders: the extra payment is a `dead` row (`double_charge` or `order_already_paid`); the scheduled run answers 503 until the payment is refunded in full.
+- Other websites: the same website payment reference captured twice; the earlier payment is kept. These appear in the report only.
+- Partly refunded: the report shows the rest. Disputed: the report says not to refund.
+

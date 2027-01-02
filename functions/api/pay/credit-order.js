@@ -29,7 +29,7 @@ import { json, readJson, authSite, rzpFetch, razorpayReady, txnIdOf, MNP_HOST } 
 //   - 502 and 503 are waits on Moneypenny's side too. test/credit-order-busy.test.js pins all of this.
 // The payer e-mail is fixed HERE and kept on the order; credit-verify and the webhook report this one, never one typed into the card window later.
 // Moneypenny's live inr_packs (credits -> paise). The owner may override with the CREDIT_PACKS variable (JSON), for example {"100":100} for a one rupee test.
-const DEFAULT_PACKS = { "3400": 239900, "5100": 349900, "6700": 469900, "8400": 589900, "10100": 709900, "16900": 1179900, "25300": 1769900, "42100": 2949900 };
+export const DEFAULT_PACKS = { "3400": 239900, "5100": 349900, "6700": 469900, "8400": 589900, "10100": 709900, "16900": 1179900, "25300": 1769900, "42100": 2949900 };
 // US$ list (owner decision 6 Dec 2026, the one price table housie common.js TB.PACKS): credits -> cents. Override: CREDIT_PACKS_USD (JSON). No GST on US$.
 export const DEFAULT_PACKS_USD = { "3400": 3400, "5100": 5100, "6700": 6700, "8400": 8400, "10100": 10100, "16900": 16900, "25300": 25300, "42100": 42100 };
 function listOf(v, def) {
@@ -37,7 +37,12 @@ function listOf(v, def) {
   try { const p = typeof v === "string" ? JSON.parse(v) : v; return p && typeof p === "object" && !Array.isArray(p) ? p : null; }
   catch { return null; }
 }
-const packsOf = (env, cur) => (cur === "USD" ? listOf(env.CREDIT_PACKS_USD, DEFAULT_PACKS_USD) : listOf(env.CREDIT_PACKS, DEFAULT_PACKS));
+// Version 0.3.1.3, CHG-ITS-20261228-002: the two variables above are read ONLY when CREDIT_PACKS_ON is exactly "1". Without it the built-in prices apply,
+// whatever the variables hold, so a value already stored on the project cannot change a price just because new code is deployed.
+const packsOf = (env, cur) => {
+  const on = env.CREDIT_PACKS_ON === "1";
+  return cur === "USD" ? listOf(on ? env.CREDIT_PACKS_USD : undefined, DEFAULT_PACKS_USD) : listOf(on ? env.CREDIT_PACKS : undefined, DEFAULT_PACKS);
+};
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,24}$/;
 // A claim older than this may be taken over, by one conditional UPDATE. WHY 2 minutes, and what is NOT guaranteed: the database calls in this
 // path have no time limit, so a first call can still run after 2 minutes; see docs section 3.

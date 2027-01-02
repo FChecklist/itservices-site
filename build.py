@@ -112,13 +112,13 @@ PAGES["contact/index.html"] = doc("Contact", f"How to reach {CO}: phone, email a
 <h2>4. Payments</h2><p>Online payments are processed by the payment partner Razorpay. Your card number is never seen or kept here. For anything about a payment, write with the payment reference.</p>''')
 
 # ---------------------------------------------------------------- refund and delivery (generic: names no product; rewritten 29 Oct 2026)
-EFF2 = "29 October 2026"
-# 23 Dec 2026, v0.3.4, WO-04b (owner answer A): the refund page is Version 3.1 because its refund wording changed in 0.3.3.
-# The effective date should be the deploy date, which is not known yet, and nothing in this build fills a date at build or
-# deploy time, so the date is left as it was. It must be set to the deploy date by hand when the owner deploys.
-# (EFF2 is also the Terms page date, and VER2 is also the Shipping page line, so neither is changed: the refund page gets its own line.)
+EFF2 = "29 October 2026"  # the Shipping page date; unchanged
+# 23 Dec 2026, v0.3.4, WO-04b (owner answer A): the refund page is Version 3.1 and the Terms Version 1.1 because their refund
+# wording changed. Those two pages only are effective from the release date of that wording, 28 December 2026. Nothing in this
+# build fills a date at build or deploy time, so this is set by hand; no other page date changes.
+EFF_REFUND_WORDING = "28 December 2026"
 VER2 = f"Version 3.0 · Effective {EFF2} · {TERMS_LINK}"
-VER_REFUND = f"Version 3.1 · Effective {EFF2} · {TERMS_LINK}"
+VER_REFUND = f"Version 3.1 · Effective {EFF_REFUND_WORDING} · {TERMS_LINK}"
 
 # 23 Dec 2026, v0.3.3, WO-04 (owner answer D-06 A): the owner's one refund sentence, with "with the game" replaced by "with your account"
 # because these are software services, not games. It replaces "no refund" in the opening lines, the table and section 2.3; nothing else changed.
@@ -181,7 +181,7 @@ PAGES["privacy/index.html"] = doc("Privacy Policy", f"How {CO} collects, uses an
 # ---------------------------------------------------------------- terms
 # 23 Dec 2026, v0.3.4, WO-04b (owner answer A): section 5 now carries the same one refund sentence as the refund page, in place of
 # "there is no refund after payment" and "A wrong or double charge is refunded." Nothing else on the Terms page changed.
-PAGES["terms/index.html"] = doc("Terms and Conditions", f"Terms for using the website and services of {CO}.", "/terms/", f"Version 1.1 · Effective {EFF2}",
+PAGES["terms/index.html"] = doc("Terms and Conditions", f"Terms for using the website and services of {CO}.", "/terms/", f"Version 1.1 · Effective {EFF_REFUND_WORDING}",
   "These terms cover this website, online payments and the software services. A written quotation for a custom job adds the details of that job. Indian law applies.",
   f'''<h2>1. Who is who and what these terms cover</h2><p>These terms are between you and {CO}, the trade name of {OWNER}, an individual in India, based in {e(WHERE)}. They apply to this website, to online payments and to the software services provided. If a written quotation for a custom job differs from these terms on a point, the quotation prevails for that job.</p>
 <h2>2. Using the website</h2><p>You may read and use this website for lawful purposes. Do not try to break, overload or gain unauthorised access to it, and do not copy it in a way that suggests it is yours.</p>
@@ -196,18 +196,19 @@ PAGES["terms/index.html"] = doc("Terms and Conditions", f"Terms for using the we
 
 # ---------------------------------------------------------------- the ₹1 payment test (owner order 14 Oct 2026). The order and the check run in functions/api/pay/paytest*.js; the page script is static/paytest.js.
 PAGES["paytest/index.html"] = head(f"Test a payment (₹1) · {CO}", f"Pay ₹1 to see how paying works at {CO}. It buys nothing, and a receipt comes to your e-mail.", "/paytest/", "noindex, follow") + f'''<main id="main"><div class="pt"><h1>Test a payment</h1>
-<p class="lead">Pay <b>₹1</b> to see how paying works here. It buys nothing. A receipt comes to your e-mail.</p>
+<p class="lead">Pay <b>₹1</b> or <b>US$1</b> to see how paying works here. It buys nothing. A receipt comes to your e-mail.</p>
 <div class="pt-card"><form id="pt-form" novalidate>
 <label for="pt-name">Your name</label><input id="pt-name" type="text" autocomplete="name" maxlength="80" required>
 <label for="pt-email">Your e-mail (the receipt comes here)</label><input id="pt-email" type="email" autocomplete="email" maxlength="120" required>
 <div id="pt-msg" class="pt-msg" role="status" aria-live="polite" hidden></div>
 <button id="pt-go" class="pt-go" type="submit">Pay ₹1 (test)</button>
-<p class="pt-small">This ₹1 test buys nothing and is not refunded. Read the <a href="/terms/">Terms and Conditions</a> and the <a href="/refund/">Refund Policy</a>.</p>
+<button id="pt-go-usd" class="pt-go" type="button">Pay US$1 (test)</button>
+<p class="pt-small">A ₹1 or US$1 test buys nothing and is not refunded. Read the <a href="/terms/">Terms and Conditions</a> and the <a href="/refund/">Refund Policy</a>.</p>
 <p class="pt-small">Safe payment by Razorpay to {CO}. Your card or UPI details are never seen here.</p>
 <noscript><p class="pt-msg bad">This page needs JavaScript to open the payment window.</p></noscript></form></div>
 <div id="pt-done" class="pt-card pt-done" hidden tabindex="-1"><div class="tick" aria-hidden="true">&#10003;</div><h2>Payment received. The test worked.</h2>
-<p>You paid ₹1. Nothing was bought and nothing else will happen.</p><p class="pt-ref">Receipt number: <span id="pt-ref"></span></p><p class="pt-small" id="pt-mail"></p>
-<button id="pt-again" class="pill solid" type="button">Test again</button></div></div></main><script src="/paytest.js?v=0.3.1" defer></script>''' + foot()
+<p>You paid <span id="pt-paid">₹1</span>. Nothing was bought and nothing else will happen.</p><p class="pt-ref">Receipt number: <span id="pt-ref"></span></p><p class="pt-small" id="pt-mail"></p>
+<button id="pt-again" class="pill solid" type="button">Test again</button></div></div></main><script src="/paytest.js?v=0.3.1.2" defer></script>''' + foot()
 
 PAGES["offline/index.html"] = head(f"You are offline · {CO}", "You are offline. Please check your internet connection and try again.", "/offline/", "noindex, follow") + '''<main id="main"><div class="doc"><h1>You are offline</h1><p class="intro">Please check your internet connection and try again. Pages you have already opened still open without internet. Payments need internet.</p><p><a class="pill solid" href="/">Home</a></p></div></main>''' + foot()
 
@@ -234,7 +235,7 @@ assert PAGES["console/visitors/index.html"].count("</style></head><body>") == 1
 PAGES["console/visitors/index.html"] = PAGES["console/visitors/index.html"].replace("</style></head><body>", _MARKCSS + "</style></head><body>" + MARK139, 1)
 PAYFRAME_JS = """// Runs Razorpay Checkout for an approved parent page. The parent sends the order; the result goes back to the parent only. Nothing is stored here.
 (function () {
-  var ALLOWED = ["https://corporatetambola.com", "https://www.corporatetambola.com", "https://games.corporatetambola.com", "https://housie.corporatetambola.com", "https://console.corporatetambola.com", "https://bingo.corporatetambola.com", "https://tictactoe.corporatetambola.com", "https://snakes.corporatetambola.com", "https://luck.corporatetambola.com", "https://luckydraw.corporatetambola.com", "https://corporate-tambola.pages.dev", "https://rajat-agarwal-startup-coach.pages.dev", "https://startup.rajatsir.com", "https://dpdp.veridian-aios.com", "https://app.veridian-aios.com"];
+  var ALLOWED = ["https://corporatetambola.com", "https://www.corporatetambola.com", "https://games.corporatetambola.com", "https://housie.corporatetambola.com", "https://console.corporatetambola.com", "https://bingo.corporatetambola.com", "https://tictactoe.corporatetambola.com", "https://snakes.corporatetambola.com", "https://luck.corporatetambola.com", "https://luckydraw.corporatetambola.com", "https://corporate-tambola.pages.dev", "https://rajat-agarwal-startup-coach.pages.dev", "https://startup.rajatsir.com", "https://home.townhall-records.com", "https://console.townhall-records.com", "https://dpdp.veridian-aios.com", "https://app.veridian-aios.com"];
   var okOrigin = function (o) { return ALLOWED.indexOf(o) >= 0 || /^http:[/][/](localhost|127[.]0[.]0[.]1)(:[0-9]+)?$/.test(o); };
   var parentWin = window.parent, started = false;
   if (parentWin === window) return;
@@ -284,7 +285,7 @@ write("_headers", """/*
   ! Permissions-Policy
   Referrer-Policy: strict-origin-when-cross-origin
   Cache-Control: no-cache
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src https://api.razorpay.com https://checkout.razorpay.com https://lumberjack.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; frame-ancestors https://corporatetambola.com https://www.corporatetambola.com https://games.corporatetambola.com https://housie.corporatetambola.com https://console.corporatetambola.com https://bingo.corporatetambola.com https://tictactoe.corporatetambola.com https://snakes.corporatetambola.com https://luck.corporatetambola.com https://luckydraw.corporatetambola.com https://corporate-tambola.pages.dev https://rajat-agarwal-startup-coach.pages.dev https://startup.rajatsir.com https://dpdp.veridian-aios.com https://app.veridian-aios.com; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src https://api.razorpay.com https://checkout.razorpay.com https://lumberjack.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; frame-ancestors https://corporatetambola.com https://www.corporatetambola.com https://games.corporatetambola.com https://housie.corporatetambola.com https://console.corporatetambola.com https://bingo.corporatetambola.com https://tictactoe.corporatetambola.com https://snakes.corporatetambola.com https://luck.corporatetambola.com https://luckydraw.corporatetambola.com https://corporate-tambola.pages.dev https://rajat-agarwal-startup-coach.pages.dev https://startup.rajatsir.com https://console.townhall-records.com https://dpdp.veridian-aios.com https://app.veridian-aios.com https://home.townhall-records.com; base-uri 'none'; form-action 'none'
 /paytest/*
   ! Content-Security-Policy
   ! Permissions-Policy
