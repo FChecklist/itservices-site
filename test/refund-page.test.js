@@ -75,7 +75,8 @@ test("the refund page and the Terms page carry the same refund sentence, and Ter
 });
 
 test("the refund page version line reads Version 3.1, and the Shipping page keeps its own Version 3.0 line", () => {
-  expect(page()).toContain(`<p class="ver">Version 3.1 · Effective `);
+  expect(page()).toContain(`<p class="ver">Version 3.1 · Effective 28 December 2026 · `);
+  expect(terms()).toContain(`Version 1.1 · Effective 28 December 2026`);
   expect(readFileSync(join(root, "dist/shipping/index.html"), "utf8")).toContain(`<p class="ver">Version 3.0 · Effective 29 October 2026 · `);
 });
 

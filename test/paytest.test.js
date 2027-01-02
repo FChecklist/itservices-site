@@ -320,6 +320,70 @@ describe("the owner report", () => {
   });
 });
 
+describe("the US$1 test", () => {
+  const body = { ...good, currency: "USD" };
+  const usdPaid = () => paidTest({ currency: "USD" }, body);
+  const confirmBody = (order, pay) => ({ razorpay_order_id: order.id, razorpay_payment_id: pay.id, razorpay_signature: sign(order.id, pay.id) });
+  test("currency USD opens an order of 100 cents and files it as USD; rupees stay the default", async () => {
+    const r = await startPaytest(env, body);
+    expect(r).toMatchObject({ ok: true, amount_minor: 100, currency: "USD" });
+    expect(orders[0]).toMatchObject({ amount: 100, currency: "USD" });
+    expect(orders[0].notes).toMatchObject({ product: "payment_test", plan: "payment_test", is_test: "1" });
+    expect(row("SELECT currency, amount_minor, is_test FROM pay_order WHERE rzp_order_id='order_T1'")).toMatchObject({ currency: "USD", amount_minor: 100, is_test: 1 });
+    for (const b of [good, { ...good, currency: "INR" }]) expect((await startPaytest(env, b)).currency).toBe("INR");
+    expect(orders.slice(1).map((o) => [o.amount, o.currency])).toEqual([[100, "INR"], [100, "INR"]]);
+  });
+  test("any other currency is refused before Razorpay is called; the browser cannot choose the amount", async () => {
+    for (const currency of ["EUR", "usd", "", null, 1, ["USD"]]) expect((await startPaytest(env, { ...good, currency })).status).toBe(400);
+    expect(orders.length).toBe(0);
+    await startPaytest(env, { ...body, amount: 999999, amount_minor: 999999 });
+    expect(orders[0].amount).toBe(100);
+  });
+  test("webhook alone: the ledger records USD, not a sale, and the receipt says US$1 with no rupee sign and no GST", async () => {
+    const { pay } = await usdPaid();
+    const ev = JSON.stringify({ id: "evtU", event: "payment.captured", created_at: Math.floor(Date.now() / 1000), payload: { payment: { entity: pay } } });
+    const res = await handleRazorpayWebhook(new Request("https://x/api/pay/webhook", { method: "POST", headers: { "x-razorpay-signature": createHmac("sha256", WH).update(ev).digest("hex"), "x-razorpay-event-id": "evtU" }, body: ev }), env, ITS_HOST);
+    expect(res.status).toBe(200);
+    expect(row("SELECT currency, amount_minor, is_test, status FROM payment WHERE rzp_payment_id=?", pay.id)).toMatchObject({ currency: "USD", amount_minor: 100, is_test: 1, status: "paid" });
+    expect(row("SELECT currency, amount FROM payment_tests WHERE rzp_payment_id=?", pay.id)).toMatchObject({ currency: "USD", amount: 1 });
+    expect(rows("SELECT * FROM pnl_lines")).toEqual([]);
+    expect(rows("SELECT * FROM master_ledger")).toEqual([]);
+    expect(mails.length).toBe(1);
+    const seen = mails[0].subject + mails[0].text + mails[0].html.replace(/<[^>]*>/g, " ");
+    expect(seen).toContain("US$1");
+    expect(seen).not.toMatch(/₹|\bRs\b|\bUSD\b|\bGST\b/);
+  });
+  test("the buyer's own confirmation answers USD; a payment in the other currency is refused", async () => {
+    const a = await usdPaid();
+    expect(await confirmPaytest(env, confirmBody(a.order, a.pay))).toMatchObject({ paid: true, currency: "USD", amount_minor: 100, receipt: "emailed" });
+    const b = await paidTest({ currency: "INR" }, body);
+    expect((await confirmPaytest(env, confirmBody(b.order, b.pay))).status).toBe(409);
+  });
+  test("the owner report lists rupee and US$ tests apart and never adds them", async () => {
+    const at = Date.UTC(2026, 9, 14, 8, 0, 0);
+    const add = (id, currency) => d.raw.query("INSERT INTO payment(rzp_payment_id,site,status,product_type,plan,is_test,test_from,currency,amount_minor,created_ms,captured_ms,updated_ms) VALUES(?,?,'paid','payment_test','payment_test',1,'COA',?,100,?,?,?)").run(id, ITS_HOST, currency, at, at, at);
+    add("pay_I1", "INR"); add("pay_U1", "USD"); add("pay_U2", "USD");
+    const rep = await buildReport(env, "monthly", at + 3600_000);
+    const lines = rep.markdown.split("## B. Payment tests")[1].split("\n## ")[0].split("\n").filter((l) => l.includes("| COA |"));
+    expect(lines.length).toBe(2);
+    expect(lines[0]).toContain("| 1 | 0 | ₹1.00 |");
+    expect(lines[1]).toContain("| 2 | 0 | US$2.00 |");
+    expect(lines[1]).not.toContain("₹");
+  });
+  test("the US$1 button sends currency USD and leaves the rupee button as it was", async () => {
+    const { readFileSync } = await import("node:fs");
+    const els = {}, sent = [];
+    const el = (id) => (els[id] ??= { id, value: "", on: {}, addEventListener(k, f) { this.on[k] = f; }, setAttribute() {}, focus() {} });
+    el("pt-name").value = "Asha Rao"; el("pt-email").value = "asha@example.com";
+    new Function("document", "location", "window", "fetch", readFileSync(new URL("../static/paytest.js", import.meta.url), "utf8"))({ getElementById: el }, { search: "" }, {}, (url, o) => { sent.push(JSON.parse(o.body)); return new Promise(() => {}); });
+    els["pt-go-usd"].on.click();
+    els["pt-form"].on.submit({ preventDefault() {} }); // ignored while the first is running
+    expect(sent).toEqual([{ name: "Asha Rao", email: "asha@example.com", consent: true, from: "ITS", currency: "USD" }]);
+    expect(els["pt-go"].disabled).toBe(true);
+    expect(els["pt-go-usd"].textContent).toBe("Please wait...");
+  });
+});
+
 describe("the page and its wiring", () => {
   test("the footer link on COA, IDX and DPD names the site it comes from; ITS has its own", async () => {
     const { readFileSync } = await import("node:fs");

@@ -106,6 +106,7 @@ describe("credit-order: Moneypenny only", () => {
     expect(orders.length).toBe(0);
   });
   test("price list: CREDIT_PACKS overrides the default (a one rupee test pack) and replaces it; a broken value refuses", async () => {
+    env.CREDIT_PACKS_ON = "1";
     env.CREDIT_PACKS = '{"100":100}';
     expect((await order(body({ credits: 100, amount_minor: 100 }))).status).toBe(200);
     expect(orders[0].amount).toBe(100);

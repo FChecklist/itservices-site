@@ -2,6 +2,18 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. The running version is in `static/version.json` (served at `/version.json`). Until 2 Dec 2026 this repository had no version number; the state before 0.1.1 is treated as 0.1.0.
 
+## 0.4.3 - 2 Jan 2027 (live line 0.3.1.5 and master 0.4.2 joined in one build; NOT deployed)
+In plain words: what is deployed (0.3.1.5, built from the branch `live/itservices-0.3.1.2`) and master (0.4.2) had drifted apart. Deploying master as it stood would have dropped live features: the US$1 payment test, filing a notice by its order's website, the double-charge refund list, the 100 credit test pack and the webhook-seen check. This build keeps everything from both. No new feature, no price, key, setting, secret or wording change.
+- Taken from live: 0.3.1.1 to 0.3.1.5 as deployed (including the refund and Terms wording and the effective date 28 December 2026).
+- Taken from master: 0.3.2 to 0.4.2 and the unreleased 28 Dec changes (credit order claim table, dead-row list and status route, event ids remembered, verify re-read, console money per currency, second mail route shipped OFF).
+- Joins that needed a decision (`functions/_central.js`, `functions/_mnp.js`):
+  1. A webhook event id is remembered only after the notice is filed and the website answered well (master). A guessed website's final refusal (400, 404, 422) is still answered 200 (live). Both are kept.
+  2. A double charge that was refunded in full is left out of the re-queue, the dead count, the dead-row list and the status route. Before, only the re-queue and the count on the run route had this rule (live); the list and the status route (master) did not.
+- Tests: the old tests of both lines all run. Three expectations changed: two live tests sent several different notices under one event id (now one id each, as Razorpay does); the webhook test for a website 500 expects the label "site refused: left for Razorpay to retry" (live). The pay-frame US$ price check ignores the wording "US$1" of the payment test button. One new test: the list and the status route after a full refund.
+- Deploy order: apply migration `0016_credit_order_claim.sql` to the live database FIRST, then deploy. It adds one table and changes nothing else. Then set `released` in `static/version.json`.
+- Not changed: prices, keys, settings, secrets, Terms and refund wording, the pay frame list.
+- Limits: pull requests 35 (wording), 36 (docs) and 37 (a new route) are not part of this build. 14, 28 and 34 are already in it in another form. `site.css` fails 5 colour checks of `tools/check-site.mjs`; the file is the same on live and master and CI does not run that check.
+
 ## Unreleased - 28 Dec 2026 (ITS-03, 05, 06, 16, 19 and the refund runbook; NOT deployed)
 - A webhook event id is remembered after it is filed and passed on, so a repeat is answered once.
 - `verify` reads the payment again when a capture call fails. `credit-verify` answers `paid: false` for a refunded or disputed payment, as the push path does.
@@ -108,6 +120,46 @@ In plain words: a captured payment is credited only when this route is called. T
 - Owner action needed: set `RECONCILE_KEY` on the Worker `moneypenny` to the same value as on this site. UNVERIFIED: whether it is set, and whether any older 30-minute scheduler calls this route.
 - Tests: none added (no behaviour change). The existing test suite was run.
 - Not covered: the cron itself (Moneypenny 0.5.6, see its CHANGELOG); no deploy; no live call.
+
+## 0.3.1.5 - 29 Dec 2026
+
+Built (not yet deployed). Change CHG-ITS-20261229-001. No migration. Owner decision: a customer charged twice is refunded in full.
+
+- No money is moved automatically. The owner's ledger report (the e-mail that is already sent) now starts with "REFUND DUE" listing each payment to refund in the Razorpay dashboard, with the steps; the subject says how many.
+- A second payment that Moneypenny refuses or answers as a double charge stays `dead` in `credit_outbox` (no credits), so the existing scheduled-run failure notice fires until it is refunded in full, then stops.
+- Deploy this before Moneypenny 0.5.19.
+- Rollback: redeploy 0.3.1.4. No database change.
+
+## 0.3.1.4 - 28 Dec 2026
+
+Built (not yet deployed). Change CHG-ITS-20261228-003. No migration.
+
+- `wrangler.toml` now lists `CREDIT_PACKS_ON`, `CREDIT_PACKS` and `CREDIT_PACKS_USD` as plain variables. The normal packs are unchanged (a test compares them with the built-in prices). The one addition is a 100 credit pack (Rs 1 / US$1) for the owner's payment tests.
+- Before the first deploy of this version: if any of these three names was saved on the Cloudflare project as a secret, delete it there, or the deploy refuses the duplicate name.
+- The pay window also opens for `console.townhall-records.com`.
+
+## 0.3.1.3 - 28 Dec 2026
+
+Built (not yet deployed). Change CHG-ITS-20261228-002. No migration.
+
+- `CREDIT_PACKS` and `CREDIT_PACKS_USD` are read only when `CREDIT_PACKS_ON` is exactly `1`. Without it the built-in prices apply, as live today. Set the flag only when a price override is wanted.
+- A webhook notice whose payment has empty tags is filed and passed on by its order's tags, else by our own order record. Before, it went to the default website.
+- An existing row moves to another website only when our own order record names that website; its empty order details are filled in at the same time.
+- A website that was only guessed (nothing named it) and refuses a notice with 400, 404 or 422 is logged and Razorpay is answered 200. Named websites and server errors are retried as before.
+- Owner ledger report: new table of notices a website did not accept.
+- The 30-minute comparison with Razorpay also looks at our own order record for a payment without a website tag.
+
+## 0.3.1.2 - 27 Dec 2026
+
+Built (not yet deployed). Change CHG-ITS-20261227-001. No migration.
+
+- `/paytest/` has a second button, Pay US$1 (test). `POST /api/pay/paytest` takes `currency` `"INR"` (also when left out) or `"USD"`; the amount is fixed by the server at 100 minor units. Any other value is refused.
+- Owner ledger report: the payment tests table has one row per currency, and US$ amounts are printed as US$ everywhere in the report.
+- Only the payment test takes US$ this way. No other product, price, key, mode or payment setting changed.
+
+## 0.3.1.1 - 25 Dec 2026
+
+Live. The pay frame also allows the two DPDP app addresses (PR 23). Recorded in this branch on 27 Dec 2026.
 
 ## 0.3.1 - 8 Dec 2026
 

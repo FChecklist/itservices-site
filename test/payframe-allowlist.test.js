@@ -59,6 +59,6 @@ describe("REG-S1002: no US$ price for Rajat Sir in this repository", () => {
   });
   test("no page this site builds names Bangladesh or quotes a US$ price for coaching", () => {
     expect(src).not.toMatch(/bangladesh/i);
-    expect(src).not.toMatch(/US\$\s?[0-9]/);
+    expect(src.replace(/US\$1(?![0-9])/g, "")).not.toMatch(/US\$\s?[0-9]/); // "US$1" is the payment test button (buys nothing), not a coaching price
   });
 });

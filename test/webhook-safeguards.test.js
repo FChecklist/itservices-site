@@ -279,7 +279,7 @@ describe("gap 4: when passing the message on fails", () => {
     hooks.status = 500;
     const res = await send(captured());
     expect(res.status).toBe(500);
-    expect(row("SELECT outcome, forward_status FROM webhook_log")).toEqual({ outcome: "passed on", forward_status: 500 });
+    expect(row("SELECT outcome, forward_status FROM webhook_log")).toEqual({ outcome: "site refused: left for Razorpay to retry", forward_status: 500 });
     expect(count("payment")).toBe(1);
   });
 
